@@ -27,7 +27,8 @@ let store = null;
 function settingsStore() {
     if (!store) {
         const Config = require('electron-store');
-        store = new Config({ name: 'geosmart' });
+        // Hidden test runs get their own file so they never change the real settings.
+        store = new Config({ name: headless ? 'geosmart-test' : 'geosmart' });
     }
     return store;
 }
