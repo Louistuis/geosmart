@@ -90,7 +90,7 @@ const H = path.join(appDir, 'html', 'geosmart');
 fs.rmSync(G, { recursive: true, force: true });
 fs.rmSync(H, { recursive: true, force: true });
 fs.mkdirSync(path.join(G, 'vendor', 'node_modules'), { recursive: true });
-fs.copyFileSync(path.join(SRC, 'src', 'geosmart', 'main-geosmart.js'), path.join(G, 'main-geosmart.js'));
+for (const f of fs.readdirSync(path.join(SRC, 'src', 'geosmart'))) fs.cpSync(path.join(SRC, 'src', 'geosmart', f), path.join(G, f), { recursive: true });
 for (const m of fs.readdirSync(NM)) {
     if (m === 'katex' || m.startsWith('.')) continue;
     fs.cpSync(path.join(NM, m), path.join(G, 'vendor', 'node_modules', m), { recursive: true });

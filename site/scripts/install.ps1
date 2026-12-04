@@ -1,4 +1,4 @@
-# GeoSmart setup for Windows: adds Claude to your installed GeoGebra Classic 6.
+# GeoSmart setup for Windows: adds AI (Claude, ChatGPT or Gemini) to your installed GeoGebra Classic 6.
 #
 #   Install:    irm https://gs.lou15.com | iex
 #   Uninstall:  irm https://gs.lou15.com/uninstall | iex
@@ -18,7 +18,7 @@
     function Fail($t) { Write-Host ('x ' + $t) -ForegroundColor Red; throw 'GeoSmart setup stopped.' }
 
     Write-Host ''
-    Write-Host 'GeoSmart' -NoNewline; Write-Host '  Claude inside GeoGebra' -ForegroundColor DarkGray
+    Write-Host 'GeoSmart' -NoNewline; Write-Host '  AI inside GeoGebra' -ForegroundColor DarkGray
     Write-Host ''
 
     if (Get-Process -Name 'GeoGebra' -ErrorAction SilentlyContinue) {
@@ -47,7 +47,7 @@
             Write-Host 'GeoSmart removed. GeoGebra is back to its original files.' -ForegroundColor Green
         } else {
             Write-Host 'GeoSmart is installed.' -ForegroundColor Green
-            Write-Host '  Open GeoGebra, press Ctrl+, and paste your Anthropic API key (console.anthropic.com).'
+            Write-Host '  Open GeoGebra and press Ctrl+, to continue with ChatGPT or add a Claude, OpenAI or Gemini key.'
             Write-Host '  After GeoGebra updates itself, run this again.' -ForegroundColor DarkGray
         }
         Write-Host ''

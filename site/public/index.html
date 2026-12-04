@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>GeoSmart</title>
-<meta name="description" content="Claude inside the GeoGebra Classic 6 you already have, on macOS and Windows. Right-click any object to explain it, analyse it or draw something new. Set up with one command. Free and MIT licensed.">
+<meta name="description" content="Claude, ChatGPT or Gemini inside the GeoGebra Classic 6 you already have, on macOS and Windows. Right-click any object to explain it, analyse it or draw something new. Set up with one command. Free and MIT licensed.">
 <meta property="og:title" content="GeoSmart">
-<meta property="og:description" content="Claude inside GeoGebra Classic 6. Set up with one command on macOS and Windows.">
+<meta property="og:description" content="Claude, ChatGPT or Gemini inside GeoGebra Classic 6. Set up with one command on macOS and Windows.">
 <meta property="og:image" content="https://gs.lou15.com/menu-zoom.webp">
 <meta name="theme-color" content="#f7f7f9">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
@@ -138,9 +138,9 @@ kbd { font: 500 0.88em/1 var(--ls-font-text); padding: 3px 8px 4px; border-radiu
 <main id="main">
   <section class="lsb-hero" id="top" aria-labelledby="hero-title">
     <div class="lss-wrap lsb-copy">
-      <p class="lss-meta lsb-rise">GeoSmart for GeoGebra Classic 6</p>
-      <h1 id="hero-title" class="lss-h1 lsb-rise">Claude, inside GeoGebra.</h1>
-      <p class="lss-lead lsb-rise lsb-d1">Right-click a function, a point or an empty spot in GeoGebra Classic 6. Claude explains it, analyses it or draws what you ask, in your own construction.</p>
+      <p class="lss-meta lsb-rise">GeoSmart 2.0 for GeoGebra Classic 6</p>
+      <h1 id="hero-title" class="lss-h1 lsb-rise">AI, inside GeoGebra.</h1>
+      <p class="lss-lead lsb-rise lsb-d1">Right-click a function, a point or an empty spot in GeoGebra Classic 6. Claude, ChatGPT or Gemini explains it, analyses it or builds what you ask, in your own construction.</p>
       <div class="lsb-actions lsb-rise lsb-d2">
         <a class="lss-btn" href="#setup">Set up</a>
         <a class="lss-quiet" href="#in-practice">See it work</a>
@@ -159,7 +159,7 @@ kbd { font: 500 0.88em/1 var(--ls-font-text); padding: 3px 8px 4px; border-radiu
       <header class="lsb-head">
         <p class="lss-meta">Set up</p>
         <h2 id="setup-title" class="lss-h2">One command. Done.</h2>
-        <p class="lss-lead">Install GeoGebra Classic 6 first. The command downloads the latest GeoSmart, closes GeoGebra if it is open and adds Claude to it.</p>
+        <p class="lss-lead">Install GeoGebra Classic 6 first. The command downloads the latest GeoSmart, closes GeoGebra if it is open and adds the AI to it.</p>
       </header>
       <div class="lsb-seg-row">
         <div class="seg" role="tablist" aria-label="Operating system">
@@ -173,7 +173,7 @@ kbd { font: 500 0.88em/1 var(--ls-font-text); padding: 3px 8px 4px; border-radiu
         <ol class="steps">
           <li>Get <a href="https://apps.apple.com/app/geogebra-classic-6/id1182481622">GeoGebra Classic 6</a> from the App Store. <span class="sub">Skip this if you have it.</span></li>
           <li>Open Terminal, paste the command and press Return. <span class="sub">It asks for your Mac password once.</span></li>
-          <li>In GeoGebra, press <kbd>⌘</kbd> <kbd>,</kbd> and paste your <a href="https://console.anthropic.com/settings/keys">Anthropic API key</a>.</li>
+          <li>In GeoGebra, press <kbd>⌘</kbd> <kbd>,</kbd> and continue with ChatGPT, or paste a Claude, OpenAI or Gemini API key.</li>
         </ol>
         <p class="aside">To remove GeoSmart: <code>curl -fsSL https://gs.lou15.com/uninstall | bash</code><br>Or download <a href="https://github.com/Louistuis/geosmart/releases/latest/download/GeoSmart-macOS.zip">GeoSmart-macOS.zip</a> and open Install GeoSmart.command.</p>
       </div>
@@ -183,7 +183,7 @@ kbd { font: 500 0.88em/1 var(--ls-font-text); padding: 3px 8px 4px; border-radiu
         <ol class="steps">
           <li>Get <a href="https://www.geogebra.org/download?lang=en">GeoGebra Classic 6</a> from geogebra.org. <span class="sub">The Microsoft Store version cannot be changed.</span></li>
           <li>Open PowerShell from the Start menu, paste the command and press Enter. <span class="sub">No administrator rights needed.</span></li>
-          <li>In GeoGebra, press <kbd>Ctrl</kbd> <kbd>,</kbd> and paste your <a href="https://console.anthropic.com/settings/keys">Anthropic API key</a>.</li>
+          <li>In GeoGebra, press <kbd>Ctrl</kbd> <kbd>,</kbd> and continue with ChatGPT, or paste a Claude, OpenAI or Gemini API key.</li>
         </ol>
         <p class="aside">To remove GeoSmart: <code>irm https://gs.lou15.com/uninstall | iex</code><br>Or download <a href="https://github.com/Louistuis/geosmart/releases/latest/download/GeoSmart-Windows.zip">GeoSmart-Windows.zip</a> and open Install GeoSmart.cmd.</p>
       </div>
@@ -196,7 +196,7 @@ kbd { font: 500 0.88em/1 var(--ls-font-text); padding: 3px 8px 4px; border-radiu
       <header class="lsb-head">
         <p class="lss-meta">In practice</p>
         <h2 id="practice-title" class="lss-h2">It works on your construction.</h2>
-        <p class="lss-lead">Claude uses GeoGebra's own commands and CAS, then looks at the drawing to check its work. Every command it runs is listed, and one click undoes them all.</p>
+        <p class="lss-lead">The AI uses GeoGebra's own commands, API and CAS, then looks at the drawing to check its work. Every step is listed, and one click undoes them all.</p>
       </header>
       <figure class="lsb-shot" style="margin:0"><img src="/panel.webp" width="2000" height="1122" loading="lazy" alt="GeoGebra with the AI panel open on the right. Claude solved f'(x)=0 with the CAS, marked the maximum in red and the minimum in blue, and explained the shape of x cubed minus 3x."></figure>
       <p class="lsb-cap" style="margin:16px 0 0;text-align:center;color:var(--ls-muted);font-size:14px">Analyse f: the turning points come from the CAS, the marks are ordinary GeoGebra objects.</p>
@@ -207,15 +207,15 @@ kbd { font: 500 0.88em/1 var(--ls-font-text); padding: 3px 8px 4px; border-radiu
     <div class="lss-wrap">
       <header class="lsb-head">
         <p class="lss-meta">Features</p>
-        <h2 id="features-title" class="lss-h2">Quiet until you need it.</h2>
+        <h2 id="features-title" class="lss-h2">More capable than ever.</h2>
       </header>
       <ul class="lsb-cols">
         <li><h3 class="lss-h3">Right-click anything</h3><p class="lss-text">Explain, analyse or ask about any object, in the Graphics or the Algebra view. Right-click empty space to draw something new there.</p></li>
-        <li><h3 class="lss-h3">Real GeoGebra commands</h3><p class="lss-text">Claude defines objects, checks maths with the CAS, styles and deletes objects and moves the view, all through GeoGebra itself.</p></li>
-        <li><h3 class="lss-h3">Undo in one step</h3><p class="lss-text">Everything Claude changed in a reply is reverted with a single Undo.</p></li>
-        <li><h3 class="lss-h3">Sonnet or Opus</h3><p class="lss-text">Choose Claude Sonnet 5.5 or Opus 5.5 and the effort, from low to max. Reasoning summaries and a read-only mode are in Settings.</p></li>
-        <li><h3 class="lss-h3">Shortcuts</h3><p class="lss-text"><kbd>⌘</kbd> <kbd>K</kbd> to ask, <kbd>⌘</kbd> <kbd>J</kbd> for the panel, <kbd>⌘</kbd> <kbd>,</kbd> for settings. Ctrl on Windows.</p></li>
-        <li><h3 class="lss-h3">Your key, kept private</h3><p class="lss-text">Stored encrypted in the macOS Keychain or with Windows user encryption, and sent only to Anthropic. No account, no server in between.</p></li>
+        <li><h3 class="lss-h3">Full control</h3><p class="lss-text">Commands, the CAS, every API method and GeoGebra's own XML. Views, sliders, animation, scripts, 3D and the spreadsheet.</p></li>
+        <li><h3 class="lss-h3">Rich answers</h3><p class="lss-text">Tables, real maths with LaTeX and command blocks you can run. Right-click a message to copy it or edit your question.</p></li>
+        <li><h3 class="lss-h3">Your AI, your plan</h3><p class="lss-text">Continue with ChatGPT to use your plan, or bring a Claude, OpenAI or Gemini key. Top models, effort from low to max.</p></li>
+        <li><h3 class="lss-h3">Undo in one step</h3><p class="lss-text">Everything the AI changed in a reply is reverted with a single Undo.</p></li>
+        <li><h3 class="lss-h3">Private by design</h3><p class="lss-text">Keys and sign-ins stay encrypted on your computer and go only to the provider you pick. No GeoSmart server.</p></li>
       </ul>
     </div>
   </section>
@@ -230,7 +230,7 @@ kbd { font: 500 0.88em/1 var(--ls-font-text); padding: 3px 8px 4px; border-radiu
         <div class="lsb-qs">
           <details><summary><h3 class="lsb-q">What does the setup change?</h3><span class="lsb-plus" aria-hidden="true"></span></summary><p class="lss-text">It saves GeoGebra's original <code>main.js</code>, <code>preload.js</code> and pages next to them, adds a few hooks that load GeoSmart, and on macOS re-signs the app ad hoc, which also takes it out of the App Store sandbox. Uninstalling puts the originals back.</p></details>
           <details><summary><h3 class="lsb-q">How do I remove it?</h3><span class="lsb-plus" aria-hidden="true"></span></summary><p class="lss-text">Run the same command with /uninstall: <code>curl -fsSL https://gs.lou15.com/uninstall | bash</code> on Mac, <code>irm https://gs.lou15.com/uninstall | iex</code> on Windows.</p></details>
-          <details><summary><h3 class="lsb-q">Where do my requests go?</h3><span class="lsb-plus" aria-hidden="true"></span></summary><p class="lss-text">Straight from your computer to the Anthropic API through the official SDK. You pay Anthropic for what you use; there is no GeoSmart server.</p></details>
+          <details><summary><h3 class="lsb-q">Where do my requests go?</h3><span class="lsb-plus" aria-hidden="true"></span></summary><p class="lss-text">Straight from your computer to the provider you pick: Anthropic, OpenAI or Google. With ChatGPT it counts toward your plan; with a key you pay the provider for what you use. There is no GeoSmart server.</p></details>
           <details><summary><h3 class="lsb-q">Does it survive GeoGebra updates?</h3><span class="lsb-plus" aria-hidden="true"></span></summary><p class="lss-text">No. Updates replace the patched files, so run the command again after GeoGebra updates.</p></details>
           <details><summary><h3 class="lsb-q">Is the source available?</h3><span class="lsb-plus" aria-hidden="true"></span></summary><p class="lss-text">Yes, under the MIT license on <a href="https://github.com/Louistuis/geosmart">GitHub</a>. It contains no GeoGebra code.</p></details>
         </div>
@@ -242,7 +242,7 @@ kbd { font: 500 0.88em/1 var(--ls-font-text); padding: 3px 8px 4px; border-radiu
     <div class="lss-wrap">
       <div class="lsb-panel">
         <h2 id="start-title" class="lss-h2">Ready when you are.</h2>
-        <p class="lss-lead">Free and open source. Bring your own Anthropic API key.</p>
+        <p class="lss-lead">Free and open source. Use your ChatGPT plan or your own API key.</p>
         <div class="lsb-actions">
           <a class="lss-btn" href="#setup">Set up</a>
           <a class="lss-quiet" href="https://github.com/Louistuis/geosmart">View on GitHub</a>
@@ -266,7 +266,7 @@ kbd { font: 500 0.88em/1 var(--ls-font-text); padding: 3px 8px 4px; border-radiu
       </nav>
     </div>
     <div class="lsb-legal">
-      <p>GeoSmart is unofficial and not affiliated with or endorsed by GeoGebra GmbH. GeoGebra® is a registered trademark of GeoGebra GmbH. GeoSmart contains no GeoGebra code; it changes your own installed copy, and GeoGebra's <a href="https://www.geogebra.org/license">license</a> still applies to it. Claude is made by Anthropic.</p>
+      <p>GeoSmart is unofficial and not affiliated with or endorsed by GeoGebra GmbH. GeoGebra® is a registered trademark of GeoGebra GmbH. GeoSmart contains no GeoGebra code; it changes your own installed copy, and GeoGebra's <a href="https://www.geogebra.org/license">license</a> still applies to it. Claude is made by Anthropic, ChatGPT by OpenAI and Gemini by Google; GeoSmart is not affiliated with them.</p>
       <p>MIT licensed. Made by <a href="https://lou15.com">Louis Nordbø</a>.</p>
     </div>
   </div>

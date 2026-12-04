@@ -210,11 +210,17 @@ html body .gwt-PopupPanel .listMenuItem.gs-item:focus-visible { background-color
 .gs-sheet section:last-of-type { border-bottom: none; }
 .gs-sheet h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--gs-ink); }
 .gs-key-row { display: flex; gap: 8px; }
+section > .gs-key-status + .gs-key-row { margin-top: 8px; }
 .gs-field { flex: 1; border: 1px solid var(--gs-line); border-radius: 8px; padding: 7px 10px; font: 13px var(--gs-mono); color: var(--gs-ink); outline: none; min-width: 0; }
 .gs-field:focus { border-color: var(--gs-accent); }
 .gs-field::placeholder { font-family: var(--gs-font); color: var(--gs-ink-3); }
 .gs-btn { border: none; border-radius: 8px; padding: 0 14px; font-weight: 600; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.gs-btn { min-height: 32px; background: var(--gs-surface-3); color: var(--gs-ink); }
+.gs-btn:hover:not(:disabled) { background: var(--gs-line); }
+.gs-btn:disabled { opacity: 0.6; cursor: default; }
 .gs-btn.primary { background: var(--gs-accent); color: #fff; }
+.gs-btn.gs-chatgpt-btn { background: #000; color: #fff; min-height: 38px; padding: 0 18px; margin-top: 8px; }
+.gs-btn.gs-chatgpt-btn:hover:not(:disabled) { background: #2a2a2a; }
 .gs-btn.primary:hover { background: var(--gs-accent-strong); }
 .gs-key-status { margin-top: 6px; font-size: 12.5px; color: var(--gs-ink-2); }
 .gs-key-status.ok { color: var(--gs-ok); }

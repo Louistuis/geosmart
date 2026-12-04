@@ -1,5 +1,5 @@
 #!/bin/bash
-# GeoSmart for macOS: add Claude to your installed GeoGebra Classic 6.
+# GeoSmart for macOS: add AI to your installed GeoGebra Classic 6.
 #
 #   sudo ./patch.sh                 patch /Applications/GeoGebra Classic 6.app
 #   sudo ./patch.sh --restore       put the original files back
@@ -44,4 +44,4 @@ fi
 # settings then live in ~/Library/Application Support/GeoGebra.
 codesign --force --deep --sign - "$TARGET" 2>&1 | grep -v "replacing existing signature" || true
 codesign --verify --deep "$TARGET" || { echo "Signing GeoGebra failed. This usually means the disk is almost full: free about 1.5 GB and run this again."; exit 1; }
-[ "$MODE" = "restore" ] || echo "Done. Open GeoGebra and press Cmd+, to add your Anthropic API key."
+[ "$MODE" = "restore" ] || echo "Done. Open GeoGebra and press Cmd+, to continue with ChatGPT or add an API key."

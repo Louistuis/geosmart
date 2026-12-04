@@ -1,6 +1,6 @@
 # GeoSmart
 
-**Claude AI inside GeoGebra Classic 6, on macOS and Windows.** Right-click anything in your construction and ask Claude to explain it, analyse it, or draw something new. GeoSmart is a small patch for the GeoGebra Classic 6 you already have installed. GeoGebra itself looks and works exactly as before.
+**Claude, ChatGPT or Gemini inside GeoGebra Classic 6, on macOS and Windows.** Right-click anything in your construction and ask the AI to explain it, analyse it, or build something new. GeoSmart is a small patch for the GeoGebra Classic 6 you already have installed. GeoGebra itself looks and works exactly as before.
 
 Website: [gs.lou15.com](https://gs.lou15.com)
 
@@ -10,16 +10,21 @@ Website: [gs.lou15.com](https://gs.lou15.com)
 
 - **Right-click items** in GeoGebra's own menus: *Explain f with AI*, *Analyse f with AI*, *Draw here with AI…*, *Ask AI…* (in Norwegian when GeoGebra runs in Norwegian).
 - **Shortcuts:** quick ask ⌘K / Ctrl+K, side panel ⌘J / Ctrl+J, settings ⌘, / Ctrl+,, stop ⌘. / Ctrl+. and Option/Alt-right-click straight to quick ask. On macOS there is also an **AI** menu.
-- **Full control of GeoGebra.** Claude runs input-bar commands, checks maths with GeoGebra's CAS, calls any method of GeoGebra's JavaScript API (views, perspective, axes, grid, animation, traces, layers, scripts), reads and writes GeoGebra's XML for settings nothing else reaches, and looks at the drawing or the whole window.
+- **Full control of GeoGebra.** The AI runs input-bar commands, checks maths with GeoGebra's CAS, calls any method of GeoGebra's JavaScript API (views, perspective, axes, grid, animation, traces, layers, scripts), reads and writes GeoGebra's XML for settings nothing else reaches, and looks at the drawing or the whole window.
 - **Rich replies:** tables, nested and task lists, quotes, LaTeX via KaTeX (inline, display and aligned; click a formula to copy its LaTeX), and code blocks with Copy. GeoGebra command blocks get a **Run in GeoGebra** button.
 - **Right-click any message** to copy it (plain text, Markdown or LaTeX), copy the whole chat, try again, or edit an earlier question and continue from there.
 - **One-step undo** for everything the AI changed in a reply, even a full rebuild.
-- Your choice of **Claude Sonnet 5.5 or Opus 5.5** and the **effort** level (low, medium, high, extra high, max). Optional reasoning summaries and a read-only mode.
-- Your **own Anthropic API key**, stored encrypted (macOS Keychain, or Windows encryption tied to your user account) and sent only to Anthropic.
+- **Four ways in**, each with its top models and an **effort** level (low to max):
+  - **Claude** (Opus 5.5, Sonnet 5.5) with your Anthropic API key.
+  - **ChatGPT** (GPT-6.2 Astra, Sol) with your ChatGPT plan: *Continue with ChatGPT* uses OpenAI's official Sign in with ChatGPT for open-source apps, so replies count toward your plan.
+  - **OpenAI** (GPT-6.2 Astra, Sol) with an OpenAI API key.
+  - **Gemini** (Gemini 4 Carbon, Neon, Hydrogen) with a Google AI Studio key. Free keys work with Hydrogen.
+- Keys and the ChatGPT sign-in are stored encrypted (macOS Keychain, or Windows encryption tied to your user account) and sent only to the provider you picked. Optional reasoning summaries and a read-only mode.
+- Claude and Gemini subscriptions can't be used: Anthropic and Google don't allow third-party apps to use them.
 
 ## Install
 
-You need GeoGebra Classic 6 and an [Anthropic API key](https://console.anthropic.com/settings/keys).
+You need GeoGebra Classic 6 and one of: a ChatGPT plan, or an API key from [Anthropic](https://console.anthropic.com/settings/keys), [OpenAI](https://platform.openai.com/api-keys) or [Google AI Studio](https://aistudio.google.com/apikey).
 
 **One command** (downloads the latest release and runs the patcher; read [install.sh](https://gs.lou15.com/install.sh) or [install.ps1](https://gs.lou15.com/install.ps1) first if you like):
 
@@ -60,9 +65,10 @@ Uninstall: the same with `https://gs.lou15.com/uninstall`. Or install by hand fr
 
 | File | Role |
 | --- | --- |
-| `src/geosmart/main-geosmart.js` | Main process: settings, encrypted API key, the Claude agent loop with the official `@anthropic-ai/sdk` (streaming, adaptive thinking, effort, server-side refusal fallback). |
+| `src/geosmart/main-geosmart.js` | Main process: settings, encrypted keys, tool schemas and the provider-neutral agent loop. |
+| `src/geosmart/providers/` | `anthropic.js` (official `@anthropic-ai/sdk`, adaptive thinking, effort), `openai.js` (Responses API, stateless with encrypted reasoning), `chatgpt.js` (Sign in with ChatGPT: PKCE on a loopback port, rotating refresh tokens), `gemini.js` (generateContent with thought signatures). |
 | `src/preload-addon.js` | The narrow bridge the page may call. |
-| `src/renderer/geosmart.js` | Adds items to GeoGebra's right-click menus, the panel, quick ask and settings, and runs Claude's tools against `ggbApplet`. |
+| `src/renderer/geosmart.js` | Adds items to GeoGebra's right-click menus, the panel, quick ask and settings, and runs the AI's tools against `ggbApplet`. |
 | `patcher/patch.js` | Cross-platform apply / restore / status. |
 | `patch.sh`, `patch.ps1` | macOS and Windows front ends. |
 | `release.sh` | Builds the two release zips with dependencies included. |
@@ -88,4 +94,4 @@ Tested: the full AI loop on macOS, and GeoGebra's actual Windows app files patch
 
 ## License
 
-MIT for the code in this repository (see `LICENSE`). Bundled dependencies keep their own licenses (Anthropic SDK and KaTeX are MIT). GeoGebra is licensed separately by GeoGebra GmbH.
+MIT for the code in this repository (see `LICENSE`). Bundled dependencies keep their own licenses (Anthropic SDK and KaTeX are MIT). Claude is made by Anthropic, ChatGPT by OpenAI and Gemini by Google; GeoSmart is not affiliated with them. GeoGebra is licensed separately by GeoGebra GmbH.

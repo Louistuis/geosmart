@@ -13,12 +13,13 @@ if (process.env.GEOSMART_DEBUG_PORT) {
     app.commandLine.appendSwitch('remote-debugging-port', process.env.GEOSMART_DEBUG_PORT);
 }
 
-const MODELS = {
-    opus: { id: 'claude-opus-5-5', label: 'Opus 5.5' },
-    sonnet: { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' },
-};
-const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
-const DEFAULTS = { model: 'opus', effort: 'medium', showThinking: true, allowEdits: true, theme: 'auto' };
+// ---------- providers ----------
+const PROVIDERS = { anthropic: require('./providers/anthropic.js') };
+for (const id of ['openai', 'chatgpt', 'gemini']) {
+    try { const m = require(`./providers/${id}.js`); PROVIDERS[id] = m.provider || m; } catch (e) { console.error('GeoSmart provider', id, e); }
+}
+const ALL_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+const DEFAULTS = { provider: 'anthropic', model: 'opus', models: {}, effort: 'medium', showThinking: true, allowEdits: true, theme: 'auto' };
 const MAX_STEPS = 40;
 
 // ---------- settings ----------
@@ -32,18 +33,35 @@ function settingsStore() {
 }
 function getSettings() {
     const s = Object.assign({}, DEFAULTS, settingsStore().get('settings') || {});
-    if (!MODELS[s.model]) s.model = DEFAULTS.model;
-    if (!EFFORTS.includes(s.effort)) s.effort = DEFAULTS.effort;
+    if (!PROVIDERS[s.provider]) s.provider = DEFAULTS.provider;
+    s.models = Object.assign({}, s.models || {});
+    s.models.anthropic = s.model; // the Claude choice predates providers
+    for (const [id, P] of Object.entries(PROVIDERS)) if (!P.models[s.models[id]]) s.models[id] = P.defaultModel;
+    s.model = s.models.anthropic;
+    if (!ALL_EFFORTS.includes(s.effort)) s.effort = DEFAULTS.effort;
     return s;
+}
+// The settings one provider sees: its own model, effort clamped to what it has.
+function providerSettings(st) {
+    const P = PROVIDERS[st.provider];
+    // Each provider maps GeoSmart's five effort steps onto its own scale.
+    const effort = P.effortMap ? P.effortMap[st.effort] : st.effort;
+    return Object.assign({}, st, { model: st.models[st.provider], effort });
 }
 function setSettings(partial) {
     const cur = getSettings();
-    const next = Object.assign({}, cur);
-    if (partial && MODELS[partial.model]) next.model = partial.model;
-    if (partial && EFFORTS.includes(partial.effort)) next.effort = partial.effort;
-    if (partial && typeof partial.showThinking === 'boolean') next.showThinking = partial.showThinking;
-    if (partial && typeof partial.allowEdits === 'boolean') next.allowEdits = partial.allowEdits;
-    if (partial && ['auto', 'light', 'dark'].includes(partial.theme)) next.theme = partial.theme;
+    const next = Object.assign({}, cur, { models: Object.assign({}, cur.models) });
+    partial = partial || {};
+    if (PROVIDERS[partial.provider]) next.provider = partial.provider;
+    if (partial.models && typeof partial.models === 'object') {
+        for (const [id, m] of Object.entries(partial.models)) if (PROVIDERS[id] && PROVIDERS[id].models[m]) next.models[id] = m;
+    }
+    if (PROVIDERS.anthropic.models[partial.model]) next.models.anthropic = partial.model;
+    next.model = next.models.anthropic;
+    if (ALL_EFFORTS.includes(partial.effort)) next.effort = partial.effort;
+    if (typeof partial.showThinking === 'boolean') next.showThinking = partial.showThinking;
+    if (typeof partial.allowEdits === 'boolean') next.allowEdits = partial.allowEdits;
+    if (['auto', 'light', 'dark'].includes(partial.theme)) next.theme = partial.theme;
     settingsStore().set('settings', next);
     return next;
 }
@@ -53,60 +71,91 @@ function setSettings(partial) {
 // Apple-signed tool, not this ad-hoc signed app: re-patching never
 // triggers a Keychain prompt. The key goes in over stdin, never argv.
 const KC_SERVICE = 'GeoGebra AI';
-const KC_ACCOUNT = 'anthropic-api-key';
-let cachedKey = null;
-const KEY_RE = /^[A-Za-z0-9_\-]{20,400}$/;
+// One secret per provider. The Claude key keeps its original account name.
+const KEY_SLOTS = {
+    anthropic: { account: 'anthropic-api-key', enc: 'apiKeyEnc', label: 'Claude API key', re: /^[A-Za-z0-9_\-]{20,400}$/ },
+    openai: { account: 'openai-api-key', enc: 'apiKeyEnc_openai', label: 'OpenAI API key', re: /^[A-Za-z0-9_\-]{20,400}$/ },
+    gemini: { account: 'gemini-api-key', enc: 'apiKeyEnc_gemini', label: 'Gemini API key', re: /^[A-Za-z0-9_\-]{20,400}$/ },
+    chatgpt: { account: 'chatgpt-session', enc: 'chatgptEnc', label: 'ChatGPT sign-in', re: /^[A-Za-z0-9+/=]{8,12000}$/ },
+};
+const cachedKeys = {};
 
-function keychainRead() {
+function keychainRead(slot) {
     return new Promise((resolve) => {
-        execFile('/usr/bin/security', ['find-generic-password', '-s', KC_SERVICE, '-a', KC_ACCOUNT, '-w'],
+        execFile('/usr/bin/security', ['find-generic-password', '-s', KC_SERVICE, '-a', slot.account, '-w'],
             (err, stdout) => resolve(err ? null : String(stdout).trim() || null));
     });
 }
-function keychainWrite(key) {
+function keychainWrite(slot, key) {
     return new Promise((resolve, reject) => {
-        if (!KEY_RE.test(key)) return reject(new Error('That does not look like an Anthropic API key.'));
+        if (!slot.re.test(key)) return reject(new Error('That does not look like an API key.'));
         const p = spawn('/usr/bin/security', ['-i'], { stdio: ['pipe', 'ignore', 'pipe'] });
         let errText = '';
         p.stderr.on('data', (d) => { errText += d; });
         p.on('close', (code) => (code === 0 && !errText.trim()) ? resolve() : reject(new Error('Keychain write failed: ' + errText.trim())));
-        p.stdin.write(`add-generic-password -U -s "${KC_SERVICE}" -a "${KC_ACCOUNT}" -l "GeoGebra AI: Claude API key" -w "${key}"\n`);
+        p.stdin.write(`add-generic-password -U -s "${KC_SERVICE}" -a "${slot.account}" -l "GeoGebra AI: ${slot.label}" -w "${key}"\n`);
         p.stdin.end();
     });
 }
-function keychainDelete() {
+function keychainDelete(slot) {
     return new Promise((resolve) => {
-        execFile('/usr/bin/security', ['delete-generic-password', '-s', KC_SERVICE, '-a', KC_ACCOUNT], () => resolve());
+        execFile('/usr/bin/security', ['delete-generic-password', '-s', KC_SERVICE, '-a', slot.account], () => resolve());
     });
 }
 // Windows (and anything not macOS): Electron safeStorage, which uses DPAPI on
 // Windows, tied to the signed-in user. The encrypted blob lives in settings.
 const useKeychain = process.platform === 'darwin' && !process.env.GEOSMART_FORCE_SAFESTORAGE;
-function safeRead() {
-    const blob = settingsStore().get('apiKeyEnc');
+function safeRead(slot) {
+    const blob = settingsStore().get(slot.enc);
     if (!blob || !safeStorage.isEncryptionAvailable()) return null;
     try { return safeStorage.decryptString(Buffer.from(blob, 'base64')); } catch (e) { return null; }
 }
-function safeWrite(key) {
-    if (!KEY_RE.test(key)) throw new Error('That does not look like an Anthropic API key.');
+function safeWrite(slot, key) {
+    if (!slot.re.test(key)) throw new Error('That does not look like an API key.');
     if (!safeStorage.isEncryptionAvailable()) throw new Error('Secure storage is not available on this system.');
-    settingsStore().set('apiKeyEnc', safeStorage.encryptString(key).toString('base64'));
+    settingsStore().set(slot.enc, safeStorage.encryptString(key).toString('base64'));
 }
-const storeKey = (key) => useKeychain ? keychainWrite(key) : Promise.resolve().then(() => safeWrite(key));
-const deleteKey = () => useKeychain ? keychainDelete() : Promise.resolve(settingsStore().delete('apiKeyEnc'));
-
-async function getKey() {
-    if (process.env.GEOSMART_TEST_KEY) return process.env.GEOSMART_TEST_KEY;
-    if (cachedKey) return cachedKey;
-    cachedKey = useKeychain ? await keychainRead() : safeRead();
-    return cachedKey;
+// Headless tests keep secrets in memory, never in the real Keychain.
+const memSecrets = headless && process.env.GEOSMART_MEMORY_SECRETS === '1' ? new Map() : null;
+function storeKey(provider, key) {
+    if (memSecrets) { memSecrets.set(provider, key); cachedKeys[provider] = key; return Promise.resolve(); }
+    const slot = KEY_SLOTS[provider];
+    if (!slot) return Promise.reject(new Error('This provider has no key.'));
+    return (useKeychain ? keychainWrite(slot, key) : Promise.resolve().then(() => safeWrite(slot, key))).then(() => { cachedKeys[provider] = key; });
+}
+function deleteKey(provider) {
+    const slot = KEY_SLOTS[provider];
+    delete cachedKeys[provider];
+    if (memSecrets) { memSecrets.delete(provider); return Promise.resolve(); }
+    if (!slot) return Promise.resolve();
+    return useKeychain ? keychainDelete(slot) : Promise.resolve(settingsStore().delete(slot.enc));
+}
+async function getKey(provider) {
+    provider = provider || 'anthropic';
+    const slot = KEY_SLOTS[provider];
+    if (!slot) return null;
+    const env = process.env['GEOSMART_TEST_KEY' + (provider === 'anthropic' ? '' : '_' + provider.toUpperCase())];
+    if (env) return env;
+    if (cachedKeys[provider]) return cachedKeys[provider];
+    if (memSecrets) return memSecrets.get(provider) || null;
+    cachedKeys[provider] = useKeychain ? await keychainRead(slot) : safeRead(slot);
+    return cachedKeys[provider];
 }
 
-function makeClient(key) {
-    const Anthropic = require('./vendor/node_modules/@anthropic-ai/sdk').default;
-    const opts = { apiKey: key, maxRetries: 2 };
-    if (process.env.GEOSMART_BASE_URL) opts.baseURL = process.env.GEOSMART_BASE_URL;
-    return { Anthropic, client: new Anthropic(opts) };
+if (PROVIDERS.chatgpt) {
+    PROVIDERS.chatgpt.configure({
+        readSecret: () => getKey('chatgpt'),
+        writeSecret: (v) => storeKey('chatgpt', v),
+        deleteSecret: () => deleteKey('chatgpt'),
+        // Headless tests follow the mock sign-in page with fetch, no browser window.
+        openExternal: (url) => (headless && process.env.GEOSMART_CHATGPT_AUTH_URL ? fetch(url).then(() => {}) : shell.openExternal(url)),
+        // A stable, opaque id for this install (OpenAI asks for one; not personal).
+        hostId: () => {
+            let id = settingsStore().get('hostId');
+            if (!id) { id = 'urn:uuid:' + require('crypto').randomUUID(); settingsStore().set('hostId', id); }
+            return id;
+        },
+    });
 }
 
 // ---------- tools (executed in the renderer) ----------
@@ -270,7 +319,7 @@ const sessions = new Map(); // webContents.id -> { messages, abort, running }
 function session(wc) {
     let s = sessions.get(wc.id);
     if (!s) {
-        s = { messages: [], turns: [], abort: null, running: false };
+        s = { messages: [], turns: [], extra: {}, provider: null, abort: null, running: false };
         sessions.set(wc.id, s);
         wc.once('destroyed', () => sessions.delete(wc.id));
     }
@@ -302,133 +351,85 @@ async function captureWindow(wc) {
     }
 }
 
-function friendlyError(Anthropic, e) {
-    if (e instanceof Anthropic.AuthenticationError) return 'Your Claude API key was rejected. Open AI Settings and paste a valid key.';
-    if (e instanceof Anthropic.PermissionDeniedError) return 'This API key is not allowed to use that model.';
-    if (e instanceof Anthropic.RateLimitError) return 'Rate limited by the Claude API. Wait a moment and try again.';
-    if (e instanceof Anthropic.BadRequestError) return 'The Claude API rejected the request: ' + (e.message || 'bad request');
-    if (e instanceof Anthropic.InternalServerError) return 'The Claude API had a server error. Try again.';
-    if (e instanceof Anthropic.APIConnectionError) return 'Could not reach the Claude API. Check your internet connection.';
-    if (e instanceof Anthropic.APIError) return 'Claude API error: ' + (e.message || e.status);
+function friendlyError(P, e) {
+    const m = P && P.friendlyError ? P.friendlyError(e) : null;
+    if (m) return m;
+    if (e && e.name === 'AbortError') return 'Stopped.';
     return String(e && e.message || e);
+}
+
+// Runs one tool call for any provider; shows it in the panel.
+async function execTool(wc, runId, tools, call, state) {
+    const def = tools.find((x) => x.name === call.name);
+    const problem = def ? validateInput(def, call.input || {}) : `unknown tool "${call.name}"`;
+    send(wc, runId, 'tool-start', { id: call.id, name: call.name, input: call.input || {} });
+    if (problem) {
+        send(wc, runId, 'tool-end', { id: call.id, ok: false, summary: problem });
+        return { id: call.id, name: call.name, ok: false, text: 'Invalid input: ' + problem };
+    }
+    const r = call.name === 'look' && call.input && call.input.view === 'window' ? await captureWindow(wc) : await runToolInRenderer(wc, call.name, call.input || {});
+    if (r && r.edited) state.edited = true;
+    send(wc, runId, 'tool-end', { id: call.id, ok: !!(r && r.ok), partial: !!(r && r.partial), summary: r && (r.summary != null ? r.summary : r.error) || '' });
+    const text = r && r.ok ? (r.image ? (r.result || 'Screenshot.') : (typeof r.result === 'string' ? r.result : JSON.stringify(r.result))) : ('Error: ' + (r && r.error || 'failed'));
+    return { id: call.id, name: call.name, ok: !!(r && r.ok), text: String(text).slice(0, 60000), image: r && r.ok && r.image ? r.image : null };
 }
 
 async function runAgent(wc, runId, userText, context) {
     const s = session(wc);
     if (s.running) { send(wc, runId, 'error', { message: 'The AI is already working on something. Stop it first.' }); return; }
-    const key = await getKey();
-    if (!key) { send(wc, runId, 'needs-key', {}); return; }
+    const all = getSettings();
+    const P = PROVIDERS[all.provider];
+    const settings = providerSettings(all);
+    const key = P.needsKey ? await getKey(P.id) : null;
+    if (P.needsKey && !key) { send(wc, runId, 'needs-key', { provider: P.name }); return; }
+    if (!P.needsKey && P.available && !(await P.available()).ok) { send(wc, runId, 'needs-key', { provider: P.name, signIn: true }); return; }
+    if (s.provider !== P.id) { s.messages = []; s.turns = []; s.extra = {}; s.provider = P.id; }
 
-    const settings = getSettings();
-    const model = MODELS[settings.model].id;
     const tools = settings.allowEdits ? READ_TOOLS.concat(EDIT_TOOLS) : READ_TOOLS.slice();
-    tools[tools.length - 1] = Object.assign({}, tools[tools.length - 1], { cache_control: { type: 'ephemeral' } });
-
-    const { Anthropic, client } = makeClient(key);
     const controller = new AbortController();
     s.abort = controller;
     s.running = true;
-
-    const content = [];
-    if (context) content.push({ type: 'text', text: `<context>\n${context}\n</context>` });
-    content.push({ type: 'text', text: userText });
     const startLen = s.messages.length;
-    s.turns.push({ runId, start: startLen });
-    s.messages.push({ role: 'user', content });
-
-    send(wc, runId, 'start', { model: MODELS[settings.model].label, effort: settings.effort });
-    let edited = false;
+    s.turns.push({ runId, start: startLen, extra: Object.assign({}, s.extra) });
+    send(wc, runId, 'start', { model: P.modelLabel(settings), effort: settings.effort, provider: P.name });
+    const state = { edited: false };
     const usage = { input: 0, output: 0, cacheRead: 0 };
+    const emit = (type, data) => send(wc, runId, type, data);
     try {
         await runToolInRenderer(wc, '__begin', {});
-        for (let step = 0; step < MAX_STEPS; step++) {
-            const stream = client.beta.messages.stream({
-                model,
-                max_tokens: 32000,
-                betas: ['server-side-fallback-2026-07-01'],
-                fallbacks: 'default',
-                thinking: { type: 'adaptive', display: settings.showThinking ? 'summarized' : 'omitted' },
-                output_config: { effort: settings.effort },
-                system: [{ type: 'text', text: SYSTEM_PROMPT }],
-                tools,
-                messages: s.messages,
-            }, { signal: controller.signal });
-
-            stream.on('streamEvent', (ev) => {
-                if (ev.type === 'content_block_start') {
-                    const b = ev.content_block;
-                    if (b.type === 'thinking') send(wc, runId, 'thinking-start', {});
-                    else if (b.type === 'text') send(wc, runId, 'text-start', {});
-                    else if (b.type === 'tool_use') send(wc, runId, 'tool-pending', { id: b.id, name: b.name });
-                } else if (ev.type === 'content_block_delta') {
-                    const d = ev.delta;
-                    if (d.type === 'text_delta') send(wc, runId, 'text', { text: d.text });
-                    else if (d.type === 'thinking_delta' && d.thinking) send(wc, runId, 'thinking', { text: d.thinking });
-                }
-            });
-
-            const message = await stream.finalMessage();
-            if (message.usage) {
-                usage.input += message.usage.input_tokens || 0;
-                usage.output += message.usage.output_tokens || 0;
-                usage.cacheRead += message.usage.cache_read_input_tokens || 0;
-            }
-
-            if (message.stop_reason === 'refusal') {
-                s.messages.push({ role: 'assistant', content: message.content });
-                send(wc, runId, 'notice', { message: 'Claude declined this request.' });
-                break;
-            }
-            if (message.stop_reason === 'pause_turn') {
-                s.messages.push({ role: 'assistant', content: message.content });
-                continue;
-            }
-            const toolUses = message.content.filter((b) => b.type === 'tool_use');
-            s.messages.push({ role: 'assistant', content: message.content });
-            if (toolUses.length === 0) break;
-            if (message.stop_reason === 'max_tokens') {
-                // Never run a tool whose input may be cut off.
-                s.messages.push({ role: 'user', content: toolUses.map((t) => ({ type: 'tool_result', tool_use_id: t.id, is_error: true, content: 'Output was cut off (max_tokens). Retry with a shorter step.' })) });
-                continue;
-            }
-
-            const results = [];
-            for (const t of toolUses) {
-                const def = tools.find((x) => x.name === t.name);
-                const problem = def ? validateInput(def, t.input) : `unknown tool "${t.name}"`;
-                send(wc, runId, 'tool-start', { id: t.id, name: t.name, input: t.input });
-                if (problem) {
-                    results.push({ type: 'tool_result', tool_use_id: t.id, is_error: true, content: 'Invalid input: ' + problem });
-                    send(wc, runId, 'tool-end', { id: t.id, ok: false, summary: problem });
+        if (P.runTurn) {
+            // Providers that run their own agent loop (Codex) call back into our tools.
+            await P.runTurn({ text: userText, context, settings, tools, system: SYSTEM_PROMPT, hist: s.messages, extra: s.extra, signal: controller.signal, emit, usage,
+                runTool: (call) => execTool(wc, runId, tools, call, state) });
+        } else {
+            P.pushUser(s.messages, userText, context);
+            for (let step = 0; step < MAX_STEPS; step++) {
+                const out = await P.step({ key, settings, tools, system: SYSTEM_PROMPT, hist: s.messages, extra: s.extra, signal: controller.signal, emit, usage });
+                if (out.stop === 'refusal') { emit('notice', { message: `${P.name} declined this request.` }); break; }
+                if (out.stop === 'continue') continue;
+                if (!out.calls.length) break;
+                if (out.stop === 'cut') { // never run a tool whose input may be cut off
+                    P.pushResults(s.messages, out.calls.map((c) => ({ id: c.id, name: c.name, ok: false, text: 'Output was cut off (max tokens). Retry with a shorter step.' })), s.extra);
                     continue;
                 }
-                const r = t.name === 'look' && t.input.view === 'window' ? await captureWindow(wc) : await runToolInRenderer(wc, t.name, t.input);
-                if (r && r.edited) edited = true;
-                if (r && r.image) {
-                    results.push({ type: 'tool_result', tool_use_id: t.id, content: [
-                        { type: 'image', source: { type: 'base64', media_type: 'image/png', data: r.image } },
-                        { type: 'text', text: r.result || 'Screenshot of the graphics view.' },
-                    ] });
-                } else {
-                    const body = r && r.ok ? (typeof r.result === 'string' ? r.result : JSON.stringify(r.result)) : ('Error: ' + (r && r.error || 'failed'));
-                    results.push({ type: 'tool_result', tool_use_id: t.id, content: body.slice(0, 60000), is_error: !(r && r.ok) || undefined });
-                }
-                send(wc, runId, 'tool-end', { id: t.id, ok: !!(r && r.ok), partial: !!(r && r.partial), summary: r && (r.summary != null ? r.summary : r.error) || '' });
+                const results = [];
+                for (const call of out.calls) results.push(await execTool(wc, runId, tools, call, state));
+                P.pushResults(s.messages, results, s.extra);
             }
-            s.messages.push({ role: 'user', content: results });
         }
-        send(wc, runId, 'done', { usage, edited });
+        send(wc, runId, 'done', { usage, edited: state.edited });
     } catch (e) {
         const aborted = controller.signal.aborted;
         // Roll the whole turn back so the history stays well formed (every
-        // tool_use answered). The next turn's <context> block shows the canvas.
+        // tool call answered). The next turn's <context> block shows the canvas.
         s.messages.length = startLen;
-        if (aborted) send(wc, runId, 'stopped', { edited });
-        else send(wc, runId, 'error', { message: friendlyError(Anthropic, e), edited });
+        s.extra = Object.assign({}, s.turns[s.turns.length - 1].extra);
+        if (aborted) send(wc, runId, 'stopped', { edited: state.edited });
+        else send(wc, runId, 'error', { message: friendlyError(P, e), edited: state.edited });
     } finally {
         s.running = false;
         s.abort = null;
-        await runToolInRenderer(wc, '__end', { edited });
+        await runToolInRenderer(wc, '__end', { edited: state.edited });
     }
 }
 
@@ -438,42 +439,59 @@ function wireIpc() {
     if (wired) return;
     wired = true;
     ipcMain.handle('geosmart:getSettings', async () => {
-        const key = await getKey();
-        return Object.assign(getSettings(), {
-            hasKey: !!key,
-            keyHint: key ? '…' + key.slice(-4) : '',
-            models: Object.fromEntries(Object.entries(MODELS).map(([k, v]) => [k, v.label])),
-            efforts: EFFORTS,
+        const st = getSettings();
+        const providers = {};
+        for (const [id, P] of Object.entries(PROVIDERS)) {
+            const key = P.needsKey ? await getKey(id) : null;
+            providers[id] = {
+                name: P.name, needsKey: !!P.needsKey, hasKey: !!key, keyHint: key ? '…' + key.slice(-4) : '',
+                keyUrl: P.keyUrl || '', keyPlaceholder: P.keyHint || '', note: P.note || '', manageUrl: P.manageUrl || '', signIn: !!P.signIn,
+                models: Object.fromEntries(Object.entries(P.models).map(([k, v]) => [k, v.label])), efforts: P.efforts,
+                available: P.available ? await P.available() : { ok: true },
+            };
+        }
+        const cur = providers[st.provider];
+        return Object.assign(st, {
+            providers,
+            hasKey: cur.needsKey ? cur.hasKey : !!cur.available.ok,
+            keyHint: cur.keyHint,
+            modelLabel: PROVIDERS[st.provider].modelLabel(providerSettings(st)),
+            providerName: cur.name,
+            effortShown: providerSettings(st).effort,
+            efforts: ALL_EFFORTS,
             version: app.getVersion(),
             keyStore: useKeychain ? 'macOS Keychain' : (process.platform === 'win32' ? 'Windows (encrypted for your user account)' : 'encrypted local storage'),
         });
     });
     ipcMain.handle('geosmart:setSettings', (_e, partial) => setSettings(partial));
-    ipcMain.handle('geosmart:setKey', async (_e, key) => {
+    ipcMain.handle('geosmart:setKey', async (_e, provider, key) => {
         key = String(key || '').trim();
-        await storeKey(key);
-        cachedKey = key;
+        await storeKey(provider, key);
         return { ok: true, keyHint: '…' + key.slice(-4) };
     });
-    ipcMain.handle('geosmart:clearKey', async () => { await deleteKey(); cachedKey = null; return { ok: true }; });
-    ipcMain.handle('geosmart:testKey', async (_e, candidate) => {
-        const key = String(candidate || '').trim() || await getKey();
-        if (!key) return { ok: false, message: 'No key saved yet.' };
-        const { Anthropic, client } = makeClient(key);
+    ipcMain.handle('geosmart:clearKey', async (_e, provider) => { await deleteKey(provider); return { ok: true }; });
+    ipcMain.handle('geosmart:testKey', async (_e, provider, candidate) => {
+        const P = PROVIDERS[provider];
+        if (!P) return { ok: false, message: 'Unknown provider.' };
+        const key = P.needsKey ? (String(candidate || '').trim() || await getKey(provider)) : null;
+        if (P.needsKey && !key) return { ok: false, message: 'No key saved yet.' };
         try {
-            const m = await client.models.retrieve(MODELS[getSettings().model].id);
-            return { ok: true, message: 'Connected. ' + (m.display_name || m.id) + ' is ready.' };
+            return { ok: true, message: await P.testKey(key, providerSettings(Object.assign(getSettings(), { provider }))) };
         } catch (e) {
-            return { ok: false, message: friendlyError(Anthropic, e) };
+            return { ok: false, message: friendlyError(P, e) };
         }
     });
+    ipcMain.handle('geosmart:chatgptSignIn', async () => {
+        try { return await PROVIDERS.chatgpt.signIn(); } catch (e) { return { ok: false, message: friendlyError(PROVIDERS.chatgpt, e) }; }
+    });
+    ipcMain.handle('geosmart:chatgptSignOut', () => PROVIDERS.chatgpt.signOut());
     ipcMain.handle('geosmart:ask', (e, payload) => {
         const runId = String(Date.now()) + Math.random().toString(36).slice(2, 7);
         runAgent(e.sender, runId, String(payload && payload.text || ''), payload && payload.context ? String(payload.context) : '');
         return runId;
     });
     ipcMain.handle('geosmart:stop', (e) => { const s = session(e.sender); if (s.abort) s.abort.abort(); return true; });
-    ipcMain.handle('geosmart:newChat', (e) => { const s = session(e.sender); if (s.abort) s.abort.abort(); s.messages = []; s.turns = []; return true; });
+    ipcMain.handle('geosmart:newChat', (e) => { const s = session(e.sender); if (s.abort) s.abort.abort(); s.messages = []; s.turns = []; s.extra = {}; return true; });
     // Editing or retrying an earlier question: forget it and every later turn.
     ipcMain.handle('geosmart:truncate', (e, runIds) => {
         const s = session(e.sender);
@@ -481,6 +499,7 @@ function wireIpc() {
         const idx = s.turns.findIndex((t) => runIds.includes(t.runId));
         if (idx < 0) return true;
         s.messages.length = Math.min(s.messages.length, s.turns[idx].start);
+        s.extra = Object.assign({}, s.turns[idx].extra);
         s.turns.length = idx;
         return true;
     });

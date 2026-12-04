@@ -576,9 +576,10 @@
     }
     function renderModelChip() {
         if (!ui.modelChip || !settings) return;
-        const label = settings.models[settings.model] || settings.model;
-        const eff = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' }[settings.effort] || settings.effort;
+        const label = settings.modelLabel || settings.model;
+        const eff = { none: 'Fast', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' }[settings.effortShown || settings.effort] || settings.effortShown || settings.effort;
         ui.modelChip.innerHTML = `<span>${esc(label)}</span><span class="gs-dot">·</span><span class="gs-muted">${esc(eff)}</span>`;
+        ui.modelChip.title = settings.provider === 'chatgpt' ? 'Using your ChatGPT plan. Click for AI Settings.' : 'Model and effort';
     }
 
     // Dock the panel beside GeoGebra instead of covering the drawing.
@@ -758,7 +759,7 @@
                 break;
             case 'needs-key':
                 finishRun();
-                r.bot.append(h('div', { class: 'gs-note warn' }, 'Add your Claude API key to start. ', h('button', { class: 'gs-link', onclick: () => openSettings() }, 'Open Settings')));
+                r.bot.append(h('div', { class: 'gs-note warn' }, ev.signIn ? `Continue with ${ev.provider} in AI Settings to start. ` : `Add your ${ev.provider || 'Claude'} API key to start. `, h('button', { class: 'gs-link', onclick: () => openSettings() }, 'Open Settings')));
                 openSettings();
                 break;
             case 'error':
@@ -984,29 +985,70 @@
     async function openSettings() {
         await refreshSettings();
         const s = settings;
-        const keyInput = h('input', { class: 'gs-field', type: 'password', placeholder: s.hasKey ? `Saved (${s.keyHint}). Paste a new key to replace it.` : 'sk-ant-…', autocomplete: 'off', spellcheck: 'false' });
+        const pid = s.provider;
+        const prov = s.providers[pid];
+        const keyInput = h('input', { class: 'gs-field', type: 'password', placeholder: prov.hasKey ? `Saved (${prov.keyHint}). Paste a new key to replace it.` : (prov.keyPlaceholder || 'API key'), autocomplete: 'off', spellcheck: 'false' });
         ['keydown', 'keyup', 'keypress'].forEach((t) => keyInput.addEventListener(t, (e) => { e.stopPropagation(); if (t === 'keydown' && e.key === 'Enter') saveKey(); }));
-        const keyStatus = h('div', { class: 'gs-key-status' + (s.hasKey ? ' ok' : '') }, s.hasKey ? `Key saved in ${s.keyStore} (${s.keyHint}).` : 'No key yet. The AI uses your own Anthropic API key.');
+        const keyStatus = h('div', { class: 'gs-key-status' + (prov.hasKey ? ' ok' : '') }, prov.hasKey ? `Key saved in ${s.keyStore} (${prov.keyHint}).` : `No key yet. GeoSmart uses your own ${prov.name} API key.`);
         async function saveKey() {
             const k = keyInput.value.trim();
             keyStatus.className = 'gs-key-status';
             if (!k) {
                 keyStatus.textContent = 'Testing saved key…';
-                const t = await host.testKey('');
+                const t = await host.testKey(pid, '');
                 keyStatus.textContent = t.message; keyStatus.className = 'gs-key-status ' + (t.ok ? 'ok' : 'bad');
                 return;
             }
             keyStatus.textContent = 'Checking key…';
-            const t = await host.testKey(k);
+            const t = await host.testKey(pid, k);
             if (!t.ok) { keyStatus.textContent = t.message; keyStatus.className = 'gs-key-status bad'; return; }
             try {
-                const r = await host.setKey(k);
+                const r = await host.setKey(pid, k);
                 keyInput.value = '';
                 keyInput.placeholder = `Saved (${r.keyHint}). Paste a new key to replace it.`;
                 keyStatus.textContent = t.message + ' Saved.';
                 keyStatus.className = 'gs-key-status ok';
                 refreshSettings();
             } catch (e) { keyStatus.textContent = String(e.message || e); keyStatus.className = 'gs-key-status bad'; }
+        }
+        const host_ = (u) => { try { return new URL(u).host; } catch (e) { return u; } };
+        const ext = (url, text) => h('a', { href: '#', onclick: (e) => { e.preventDefault(); host.openExternal(url); } }, text || host_(url));
+        // Key section, or for a sign-in provider (Codex) its status.
+        let access;
+        if (prov.needsKey) {
+            access = h('section', {},
+                h('h3', {}, `${prov.name} API key`),
+                h('div', { class: 'gs-key-row' }, keyInput, h('button', { class: 'gs-btn primary', onclick: saveKey }, prov.hasKey ? 'Test / Save' : 'Save')),
+                keyStatus,
+                h('div', { class: 'gs-help' }, 'Get a key at ', ext(prov.keyUrl), `. It is stored in ${s.keyStore} and only sent to ${prov.name}.`, prov.note ? ' ' + prov.note : ''),
+                prov.hasKey ? h('button', { class: 'gs-link danger', onclick: async () => { await host.clearKey(pid); openSettings(); } }, 'Remove saved key') : null);
+        } else if (prov.signIn) {
+            // Sign in with ChatGPT: the user's plan, no key.
+            const st = h('div', { class: 'gs-key-status' + (prov.available.ok ? ' ok' : '') }, prov.available.message);
+            const busyBtn = (b, text) => { b.disabled = true; b.textContent = text; };
+            const signInBtn = h('button', { class: 'gs-btn primary gs-chatgpt-btn', onclick: async () => {
+                busyBtn(signInBtn, 'Waiting for your browser…');
+                st.className = 'gs-key-status'; st.textContent = 'Finish signing in in your browser, then come back here.';
+                const r = await host.chatgptSignIn();
+                if (r && r.ok) openSettings();
+                else { st.className = 'gs-key-status bad'; st.textContent = (r && r.message) || 'Sign-in failed.'; signInBtn.disabled = false; signInBtn.textContent = 'Continue with ChatGPT'; }
+            } }, 'Continue with ChatGPT');
+            access = h('section', {},
+                h('h3', {}, 'ChatGPT plan'),
+                st,
+                prov.available.ok
+                    ? h('div', { class: 'gs-key-row' },
+                        h('button', { class: 'gs-btn', onclick: async () => { st.className = 'gs-key-status'; st.textContent = 'Checking…'; const t = await host.testKey(pid, ''); st.textContent = t.message; st.className = 'gs-key-status ' + (t.ok ? 'ok' : 'bad'); } }, 'Test'),
+                        h('button', { class: 'gs-btn', onclick: async () => { await host.chatgptSignOut(); openSettings(); } }, 'Sign out'))
+                    : signInBtn,
+                h('div', { class: 'gs-help' }, prov.note + ' ', ext(prov.manageUrl, 'Manage usage'), '. Sign-in happens on openai.com; GeoSmart never sees your password.'));
+        } else {
+            const st = h('div', { class: 'gs-key-status' + (prov.available.ok ? ' ok' : ' bad') }, prov.available.message || (prov.available.ok ? 'Ready.' : 'Not available.'));
+            access = h('section', {},
+                h('h3', {}, prov.name),
+                st,
+                prov.note ? h('div', { class: 'gs-help' }, prov.note) : null,
+                prov.available.ok ? h('button', { class: 'gs-btn', onclick: async () => { st.className = 'gs-key-status'; st.textContent = 'Checking…'; const t = await host.testKey(pid, ''); st.textContent = t.message; st.className = 'gs-key-status ' + (t.ok ? 'ok' : 'bad'); } }, 'Test') : null);
         }
         const seg = (name, options, value, onPick) => {
             const wrap = h('div', { class: 'gs-seg', role: 'radiogroup', 'data-name': name });
@@ -1028,35 +1070,38 @@
             max: 'No limit on effort. Slowest and most expensive.',
         };
         const effortNote = h('div', { class: 'gs-help' }, effortHelp[s.effort]);
-        const save = async (partial) => { settings = Object.assign(settings, await host.setSettings(partial)); renderModelChip(); };
+        const save = async (partial) => { await host.setSettings(partial); await refreshSettings(); };
         const toggle = (label, sub, key) => {
             const input = h('input', { type: 'checkbox', class: 'gs-switch' });
             input.checked = !!s[key];
             input.addEventListener('change', () => save({ [key]: input.checked }));
             return h('label', { class: 'gs-toggle' }, h('span', {}, h('span', { class: 'gs-toggle-label' }, label), h('span', { class: 'gs-help' }, sub)), input);
         };
+        const order = ['anthropic', 'chatgpt', 'openai', 'gemini'].filter((id) => s.providers[id]);
+        const SUB = { anthropic: 'API key', chatgpt: 'Your plan', openai: 'API key', gemini: 'API key' };
+        const LABEL = { anthropic: 'Claude', chatgpt: 'ChatGPT', openai: 'OpenAI', gemini: 'Gemini' };
+        const models = Object.entries(prov.models).map(([value, label]) => ({ value, label }));
         const sheet = h('div', { class: 'gs-sheet', role: 'dialog', 'aria-label': 'AI Settings' },
             h('header', { class: 'gs-sheet-head' }, h('h2', {}, 'AI Settings'), h('button', { class: 'gs-icon-btn', html: ICON.close, title: 'Close', onclick: closeSettings })),
-            h('section', {},
-                h('h3', {}, 'Claude API key'),
-                h('div', { class: 'gs-key-row' }, keyInput, h('button', { class: 'gs-btn primary', onclick: saveKey }, s.hasKey ? 'Test / Save' : 'Save')),
-                keyStatus,
-                h('div', { class: 'gs-help' }, 'Get a key at ', h('a', { href: '#', onclick: (e) => { e.preventDefault(); host.openExternal('https://console.anthropic.com/settings/keys'); } }, 'console.anthropic.com'), `. It is stored in ${s.keyStore} and only sent to Anthropic.`),
-                s.hasKey ? h('button', { class: 'gs-link danger', onclick: async () => { await host.clearKey(); closeSettings(); openSettings(); } }, 'Remove saved key') : null),
+            order.length > 1 ? h('section', {},
+                h('h3', {}, 'AI provider'),
+                seg('provider', order.map((id) => ({ value: id, label: LABEL[id] || s.providers[id].name, sub: SUB[id] })), pid, async (v) => { await save({ provider: v }); if (turns.length) await newChat(); openSettings(); }),
+                h('div', { class: 'gs-help' }, 'Switching starts a new chat.')) : null,
+            access,
             h('section', {},
                 h('h3', {}, 'Model'),
-                seg('model', [{ value: 'sonnet', label: s.models.sonnet, sub: 'Fast and capable' }, { value: 'opus', label: s.models.opus, sub: 'Smartest, best for hard maths' }], s.model, (v) => save({ model: v }))),
+                models.length > 1 ? seg('model', models, s.models[pid], (v) => save({ models: { [pid]: v } })) : h('div', { class: 'gs-help' }, models[0] ? models[0].label : '')),
             h('section', {},
                 h('h3', {}, 'Effort'),
                 seg('effort', [{ value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }, { value: 'xhigh', label: 'Extra' }, { value: 'max', label: 'Max' }], s.effort, (v) => { effortNote.textContent = effortHelp[v]; save({ effort: v }); }),
                 effortNote),
             h('section', {},
                 toggle('Allow the AI to edit the construction', 'Off means it can read, look and explain, but never changes your drawing.', 'allowEdits'),
-                toggle('Show reasoning summaries', 'A collapsible summary of how Claude approached the problem.', 'showThinking')));
+                toggle('Show reasoning summaries', 'A collapsible summary of how the AI approached the problem.', 'showThinking')));
         ui.settings.innerHTML = '';
         ui.settings.append(sheet);
         ui.settings.classList.remove('hidden');
-        if (!s.hasKey) setTimeout(() => keyInput.focus(), 50);
+        if (prov.needsKey && !prov.hasKey) setTimeout(() => keyInput.focus(), 50);
     }
     function closeSettings() { ui.settings.classList.add('hidden'); }
 

@@ -1,5 +1,5 @@
 #!/bin/bash
-# GeoSmart setup for macOS: adds Claude to your installed GeoGebra Classic 6.
+# GeoSmart setup for macOS: adds AI (Claude, ChatGPT or Gemini) to your installed GeoGebra Classic 6.
 #
 #   Install:    curl -fsSL https://gs.lou15.com | bash
 #   Uninstall:  curl -fsSL https://gs.lou15.com/uninstall | bash
@@ -19,7 +19,7 @@ main() {
   fail() { printf '%s✕%s %s\n' "$R" "$N" "$*" >&2; exit 1; }
   running() { pgrep -f "$APP/Contents/MacOS/GeoGebra Classic 6\$" >/dev/null 2>&1; }
 
-  printf '\n%sGeoSmart%s %s· Claude inside GeoGebra%s\n\n' "$B" "$N" "$D" "$N"
+  printf '\n%sGeoSmart%s %s· AI inside GeoGebra%s\n\n' "$B" "$N" "$D" "$N"
   [ "$(uname -s)" = Darwin ] || fail "This is the macOS setup. On Windows, open PowerShell and run:  irm https://gs.lou15.com | iex"
   [ -d "$APP" ] || fail "GeoGebra Classic 6 is not in Applications. Install it first: https://apps.apple.com/app/geogebra-classic-6/id1182481622"
 
@@ -54,7 +54,7 @@ main() {
   else
     sudo ./patch.sh </dev/tty
     printf '\n%s✓%s GeoSmart is installed. Opening GeoGebra.\n' "$P" "$N"
-    printf '  Get an API key at console.anthropic.com if you need one.\n'
+    printf '  In GeoGebra, press Cmd+, to continue with ChatGPT or add a Claude, OpenAI or Gemini key.\n'
     printf '  %sAfter a GeoGebra update, run this again.%s\n\n' "$D" "$N"
     open -a "GeoGebra Classic 6" || true
   fi

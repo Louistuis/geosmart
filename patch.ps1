@@ -1,4 +1,4 @@
-# GeoSmart for Windows: add Claude to your installed GeoGebra Classic 6.
+# GeoSmart for Windows: add AI to your installed GeoGebra Classic 6.
 #
 #   .\patch.ps1                      patch every GeoGebra Classic 6 found for this user
 #   .\patch.ps1 -Restore             put the original files back
@@ -75,7 +75,7 @@ foreach ($dir in $targets) {
 
 if ($failed -eq 0 -and -not $Restore) {
     Write-Host ""
-    Write-Host "Done. Open GeoGebra and press Ctrl+, to add your Anthropic API key."
+    Write-Host "Done. Open GeoGebra and press Ctrl+, to continue with ChatGPT or add an API key."
     Write-Host "When GeoGebra updates itself, run this again."
 }
 exit $failed
