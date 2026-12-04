@@ -68,12 +68,70 @@ html body .gwt-PopupPanel .listMenuItem.gs-item:focus-visible { background-color
 .gs-text p { margin: 0 0 8px; }
 .gs-text ul, .gs-text ol { margin: 4px 0 8px; padding-left: 20px; }
 .gs-text li { margin: 2px 0; }
-.gs-text h4, .gs-text h5, .gs-text h6 { margin: 10px 0 4px; font-size: 14px; font-weight: 600; }
+.gs-text h3, .gs-text h4, .gs-text h5, .gs-text h6 { margin: 12px 0 4px; font-weight: 600; line-height: 1.3; }
+.gs-text h3 { font-size: 16px; }
+.gs-text h4 { font-size: 15px; }
+.gs-text h5, .gs-text h6 { font-size: 13.5px; color: var(--gs-ink-2); }
+.gs-text li > ul, .gs-text li > ol { margin: 2px 0 2px; }
+.gs-text strong { font-weight: 600; }
+.gs-text mark { background: var(--gs-accent-soft); color: inherit; border-radius: 3px; padding: 0 2px; }
+.gs-text del { color: var(--gs-ink-3); }
+.gs-text hr { border: none; border-top: 1px solid var(--gs-line); margin: 12px 0; }
+.gs-text blockquote { margin: 6px 0 8px; padding: 2px 0 2px 10px; border-left: 3px solid var(--gs-accent); color: var(--gs-ink-2); }
 .gs-text code { font-family: var(--gs-mono); font-size: 12.5px; background: var(--gs-surface-3); padding: 1px 4px; border-radius: 4px; }
-.gs-text pre { background: var(--gs-surface-2); border: 1px solid var(--gs-line); border-radius: 8px; padding: 8px 10px; overflow-x: auto; }
-.gs-text pre code { background: none; padding: 0; }
 .gs-text a { color: var(--gs-accent-strong); }
-.gs-math { overflow-x: auto; overflow-y: hidden; margin: 4px 0 8px; }
+.gs-task { display: inline-block; width: 13px; height: 13px; margin: 0 6px -2px 0; border: 1.5px solid var(--gs-ink-3); border-radius: 4px; }
+.gs-task.done { background: var(--gs-accent) url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M5 12.5l4.2 4.2L19 7' stroke='white' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>") center/11px no-repeat; border-color: var(--gs-accent); }
+.gs-text li:has(> .gs-task) { list-style: none; margin-left: -18px; }
+
+/* code blocks with Copy (and Run for GeoGebra commands) */
+.gs-code { margin: 6px 0 10px; border: 1px solid var(--gs-line); border-radius: 8px; overflow: hidden; background: var(--gs-surface-2); }
+.gs-code-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 4px 3px 10px; border-bottom: 1px solid var(--gs-line); font-size: 11.5px; color: var(--gs-ink-3); min-height: 28px; }
+.gs-code-btns { display: flex; gap: 2px; }
+.gs-code-btn { border: none; background: transparent; color: var(--gs-ink-2); font-size: 11.5px; padding: 3px 8px; border-radius: 6px; cursor: pointer; }
+.gs-code-btn:hover { background: var(--gs-surface-3); color: var(--gs-ink); }
+.gs-code-ggb .gs-code-btn[data-gs-run] { color: var(--gs-accent-strong); font-weight: 600; }
+.gs-code pre { margin: 0; padding: 8px 10px; overflow-x: auto; background: none; border: none; border-radius: 0; }
+.gs-code pre code { font: 12.5px/1.5 var(--gs-mono); background: none; padding: 0; white-space: pre; }
+
+/* tables */
+.gs-table { overflow-x: auto; margin: 6px 0 10px; border: 1px solid var(--gs-line); border-radius: 8px; }
+.gs-table table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+.gs-table th, .gs-table td { padding: 5px 10px; border-bottom: 1px solid var(--gs-line); text-align: left; vertical-align: top; }
+.gs-table th { background: var(--gs-surface-2); font-weight: 600; white-space: nowrap; }
+.gs-table tr:last-child td { border-bottom: none; }
+.gs-table td + td, .gs-table th + th { border-left: 1px solid var(--gs-line); }
+
+/* math */
+.gs-math { overflow-x: auto; overflow-y: hidden; margin: 6px 0 10px; padding: 2px 0; }
+.gs-math .katex-display { margin: 0; }
+.gs-text .katex { font-size: 1.08em; }
+.gs-tex { cursor: copy; border-radius: 4px; transition: background-color 0.12s ease; }
+.gs-tex:hover { background: var(--gs-accent-soft); }
+.gs-tex-d { display: block; padding: 4px 2px; }
+.gs-math-pending code { color: var(--gs-ink-3); background: none; white-space: pre-wrap; }
+.gs-flash { position: fixed; z-index: 10001; pointer-events: none; font: 12px/1 var(--gs-font); color: #fff; background: rgba(28,28,31,.88); padding: 6px 9px; border-radius: 6px; transform: translate(-50%, -130%); opacity: 0; transition: opacity 0.12s ease; }
+.gs-flash.show { opacity: 1; }
+
+/* right-click menu on chat messages (GeoGebra-like) */
+.gs-ctx { position: fixed; z-index: 10002; min-width: 190px; padding: 6px 0; background: #fff; border-radius: 4px; font: 14px/1.2 var(--gs-font); color: var(--gs-ink);
+    box-shadow: 0 2px 4px rgba(0,0,0,.14), 0 4px 16px rgba(0,0,0,.12); }
+.gs-ctx button { display: flex; align-items: center; gap: 14px; width: 100%; border: none; background: none; text-align: left; padding: 9px 16px; font: inherit; color: inherit; cursor: pointer; }
+.gs-ctx button:hover, .gs-ctx button:focus-visible { background: var(--gs-accent-soft); outline: none; }
+.gs-ctx button:disabled { color: var(--gs-ink-3); cursor: default; background: none; }
+.gs-ctx svg { width: 18px; height: 18px; opacity: .6; flex: none; }
+.gs-ctx hr { border: none; border-top: 1px solid var(--gs-line); margin: 6px 0; }
+
+/* editing an earlier message */
+.gs-edit { width: 92%; display: flex; flex-direction: column; gap: 6px; }
+.gs-edit textarea { width: 100%; min-height: 64px; max-height: 220px; resize: vertical; border: 1px solid var(--gs-accent); border-radius: 10px; padding: 8px 10px; font: 14px/1.45 var(--gs-font); color: var(--gs-ink); background: var(--gs-surface); outline: none; }
+.gs-edit-row { display: flex; justify-content: flex-end; align-items: center; gap: 6px; }
+.gs-edit-hint { margin-right: auto; font-size: 11.5px; color: var(--gs-ink-3); }
+.gs-btn-sm { border: 1px solid var(--gs-line); background: var(--gs-surface); color: var(--gs-ink); border-radius: 8px; padding: 5px 12px; font-size: 12.5px; cursor: pointer; }
+.gs-btn-sm:hover { background: var(--gs-surface-2); }
+.gs-btn-sm.primary { background: var(--gs-accent); border-color: var(--gs-accent); color: #fff; }
+.gs-btn-sm.primary:hover { background: var(--gs-accent-strong); }
+.gs-edited { font-size: 11px; color: var(--gs-ink-3); margin: 2px 2px 0; }
 
 .gs-think { margin: 0 0 8px; }
 .gs-think summary { cursor: pointer; font-size: 12px; color: var(--gs-ink-3); user-select: none; }

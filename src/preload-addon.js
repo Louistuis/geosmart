@@ -12,6 +12,7 @@
         ask: (text, context) => gsIpc.invoke('geosmart:ask', { text, context }),
         stop: () => gsIpc.invoke('geosmart:stop'),
         newChat: () => gsIpc.invoke('geosmart:newChat'),
+        truncate: (runIds) => gsIpc.invoke('geosmart:truncate', runIds),
         openExternal: (url) => gsIpc.invoke('geosmart:openExternal', url),
         onEvent: (fn) => gsIpc.on('geosmart:event', (_e, ev) => fn(ev)),
         onMenu: (fn) => gsIpc.on('geosmart:menu', (_e, action) => fn(action)),

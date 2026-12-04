@@ -5,6 +5,7 @@ import fs from 'fs';
 const PORT = +process.argv[2] || 8787;
 const LOG = process.argv[3] || '/dev/null';
 const DEMO = process.argv[4] === 'demo';
+const FULL = process.argv[4] === 'full';
 
 function sse(res, events) {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
@@ -55,6 +56,29 @@ http.createServer((req, res) => {
             } else {
                 evs.push(...textBlock(0, "Here is the shape of $f(x) = x^3 - 3x$:\n\n**Turning points.** $f'(x) = 3x^2 - 3 = 0$ gives $x = \\pm 1$.\n\n- Local maximum at $(-1, 2)$, marked **Max** in red\n- Local minimum at $(1, -2)$, marked **Min** in blue\n\n**Zeros.** $x(x^2-3)=0$, so $x = 0$ and $x = \\pm\\sqrt{3} \\approx \\pm 1.73$.\n\n$$f''(x) = 6x \\quad\\Rightarrow\\quad f''(-1) < 0,\\; f''(1) > 0$$\n\nThe graph is symmetric about the origin, because $f(-x) = -f(x)$."));
                 evs.push(...end('end_turn', 160));
+            }
+            return sse(res, evs);
+        }
+        if (FULL) {
+            // Exercises the full-control tools, then a rich Markdown reply.
+            const step = results.length ? results[0].tool_use_id : '';
+            if (!results.length) {
+                evs.push(...toolBlock(0, 'toolu_f1', 'ggb_api', { method: 'setPerspective', args: ['AGC'] }));
+                evs.push(...toolBlock(1, 'toolu_f2', 'run_commands', { commands: ['h(x)=x^2-1', 'a=Slider(0,5,0.1)', 'P=Point(h)', 'SetTrace(P,true)', 'A1=5', 'B1=A1^2'] }));
+                evs.push(...end('tool_use', 40));
+            } else if (step === 'toolu_f1') {
+                evs.push(...toolBlock(0, 'toolu_f3', 'get_xml', { name: 'h' }));
+                evs.push(...toolBlock(1, 'toolu_f4', 'ggb_api', { method: 'setValue', args: ['a', 2.5] }));
+                evs.push(...toolBlock(2, 'toolu_f5', 'ggb_api', { method: 'nope', args: [] }));
+                evs.push(...toolBlock(3, 'toolu_f6', 'list_api', {}));
+                evs.push(...end('tool_use', 40));
+            } else if (step === 'toolu_f3') {
+                evs.push(...toolBlock(0, 'toolu_f7', 'set_xml', { mode: 'merge', xml: '<element type="function" label="h"><show object="true" label="true"/><objColor r="229" g="57" b="53" alpha="0"/><lineStyle thickness="8" type="0"/></element>' }));
+                evs.push(...toolBlock(1, 'toolu_f8', 'look', { view: 'window' }));
+                evs.push(...end('tool_use', 40));
+            } else {
+                evs.push(...textBlock(0, "## Result\n\nI opened the **CAS** view and drew $h(x)=x^2-1$.\n\n| x | h(x) |\n|:-:|--:|\n| 0 | $-1$ |\n| 1 | $0$ |\n| 2 | $3$ |\n\n1. Zeros\n   - $x=\\pm 1$\n   - [x] checked with CAS\n2. Vertex at $(0,-1)$\n\n> Tip: drag slider $a$.\n\n$$\\begin{aligned} h(x) &= x^2-1 \\\\ &= (x-1)(x+1) \\end{aligned}$$\n\nTry these yourself:\n\n```ggb\nk(x)=h(x)+a\nSetColor(k,\"#1E88E5\")\n```\n\nPrices like $5 and $6 stay as text. ~~old~~ ==new== \\(\\R^2\\)"));
+                evs.push(...end('end_turn', 200));
             }
             return sse(res, evs);
         }

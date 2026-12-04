@@ -78,6 +78,7 @@
     let panelOpen = false;
     let currentRun = null; // { runId, el, ... }
     let pendingContext = null; // { label, text } shown as a chip above the composer
+    const turns = []; // one per question: { text, target, userEl, bot, runId, raw }
     const PANEL_W = 400;
 
     async function refreshSettings() {
@@ -157,10 +158,22 @@
         return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
     }
     function short(s, n) { s = String(s); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
+    // Whole-construction changes (setXML, newConstruction...) can wipe
+    // GeoGebra's own undo history, so each run keeps the XML it started from
+    // and "Undo changes" restores that instead when one of them was used.
+    let runSnapshot = null, runHeavy = false;
+    const HEAVY = /^(setXML|setBase64|newConstruction|reset|setFileJSON|openFile|evalXML|setPerspective|enable3D|enableCAS)$/;
+    const API_DENY = /^(remove|register|unregister|setErrorDialogsActive|getBase64|showMenuBar|startSaveCallback)/;
+    function jsonSafe(v) {
+        if (v === undefined) return null;
+        try { const t = JSON.stringify(v); return t === undefined ? String(v) : JSON.parse(t); } catch (e) { return String(v); }
+    }
 
     const tools = {
         __begin() {
             const g = api();
+            runSnapshot = null; runHeavy = false;
+            try { runSnapshot = g.getXML(); } catch (e) { /* ignore */ }
             try { g.setErrorDialogsActive(false); } catch (e) { /* ignore */ }
             try { g.setUndoPoint(); } catch (e) { /* ignore */ }
             return { ok: true };
@@ -198,8 +211,10 @@
             if (!out || out === '?') return { ok: false, error: 'CAS could not evaluate this (undefined or invalid syntax).', summary: short(expression, 60) + ' → ?' };
             return { ok: true, result: out, summary: short(expression, 40) + ' = ' + short(out, 60) };
         },
-        look() {
+        look({ view } = {}) {
             const g = api();
+            const v = { graphics: '1', graphics2: '2', '3d': '"T"' }[view];
+            if (v) { try { g.evalCommand(`SetActiveView(${v})`); } catch (e) { /* ignore */ } }
             const png = g.getPNGBase64(1, false, 72);
             if (!png) return { ok: false, error: 'Could not capture the graphics view.' };
             return { ok: true, image: png.replace(/^data:image\/png;base64,/, ''), result: 'Screenshot of Graphics view 1.', summary: '' };
@@ -274,6 +289,57 @@
             api().setCoordSystem(xmin, xmax, ymin, ymax); // API call, no lazy scripting module
             return { ok: true, edited: true, result: 'View updated.', summary: `View x ${xmin}…${xmax}, y ${ymin}…${ymax}` };
         },
+        get_xml({ name }) {
+            const g = api();
+            if (name && !g.exists(name)) return { ok: false, error: `No object named "${name}".` };
+            const xml = name ? g.getXML(name) : g.getXML();
+            const cut = xml.length > 120000;
+            return { ok: true, result: cut ? xml.slice(0, 120000) + '\n<!-- cut: ' + (xml.length - 120000) + ' more characters; ask for one object by name -->' : xml, summary: (name ? name + ': ' : 'Whole file: ') + Math.round(xml.length / 1000) + 'k characters' };
+        },
+        set_xml({ xml, mode }) {
+            const g = api();
+            const xml0 = g.getXML();
+            runHeavy = true;
+            if (mode === 'replace') g.setXML(xml);
+            else g.evalXML(xml);
+            const changed = g.getXML() !== xml0;
+            return changed
+                ? { ok: true, edited: true, result: `Applied (${mode}). ${g.getAllObjectNames().length} objects now.`, summary: mode === 'replace' ? 'replaced everything' : 'merged' }
+                : { ok: false, error: 'GeoGebra ignored this XML (invalid or no effect). Check it against get_xml output.' };
+        },
+        async ggb_api({ method, args }) {
+            const g = api();
+            args = Array.isArray(args) ? args : [];
+            if (API_DENY.test(method)) return { ok: false, error: `${method} is not available here.` };
+            if (typeof g[method] !== 'function') {
+                const near = Object.keys(Object.getPrototypeOf(g) || {}).concat(Object.keys(g)).filter((k) => typeof g[k] === 'function' && k.toLowerCase().includes(method.toLowerCase().slice(0, 5))).slice(0, 12);
+                return { ok: false, error: `ggbApplet has no method "${method}".` + (near.length ? ' Similar: ' + near.join(', ') : '') };
+            }
+            const xml0 = /^(get|is|exists|has)/.test(method) ? null : g.getXML();
+            if (HEAVY.test(method)) runHeavy = true;
+            let out;
+            for (let attempt = 0; attempt < 20; attempt++) {
+                try { out = g[method](...args); break; }
+                catch (e) {
+                    if (!/not loaded yet/i.test(String(e && e.message || e)) || attempt === 19) throw e;
+                    await sleep(250);
+                }
+            }
+            if (out && typeof out.then === 'function') out = await out;
+            let edited = false;
+            if (xml0 != null) { try { edited = g.getXML() !== xml0; } catch (e) { /* ignore */ } }
+            let result = jsonSafe(out);
+            if (typeof result === 'string' && result.length > 60000) result = result.slice(0, 60000) + '…(cut)';
+            const shown = args.map((a) => JSON.stringify(a)).join(', ');
+            return { ok: true, edited: edited || (xml0 != null && !/^(get|is|exists|has)/.test(method)), result: { returned: result, changedConstruction: edited }, summary: short(`${method}(${shown})`, 80) };
+        },
+        list_api() {
+            const g = api();
+            const names = new Set();
+            for (let o = g; o && o !== Object.prototype; o = Object.getPrototypeOf(o)) for (const k of Object.getOwnPropertyNames(o)) if (typeof g[k] === 'function' && !/^_|^constructor$/.test(k) && !API_DENY.test(k)) names.add(k);
+            const all = [...names].sort();
+            return { ok: true, result: all.join(', '), summary: all.length + ' methods' };
+        },
     };
 
     async function runTool(name, input) {
@@ -290,48 +356,163 @@
     }
 
     // ---------- markdown + math ----------
+    // A small GitHub-flavoured Markdown renderer with KaTeX math. It runs on
+    // every animation frame while a reply streams, so it is forgiving about
+    // unfinished input (open code fences, half-written $$ blocks, tables).
+    const KATEX_MACROS = {
+        '\\R': '\\mathbb{R}', '\\N': '\\mathbb{N}', '\\Z': '\\mathbb{Z}', '\\Q': '\\mathbb{Q}', '\\C': '\\mathbb{C}',
+        '\\dd': '\\mathop{}\\!\\mathrm{d}', '\\e': '\\mathrm{e}', '\\abs': '\\left|#1\\right|', '\\norm': '\\left\\lVert#1\\right\\rVert',
+        '\\vek': '\\vec{#1}', '\\deg': '^{\\circ}',
+    };
+    const mathCache = new Map();
     function renderMath(tex, display) {
+        const key = (display ? 'D' : 'I') + tex;
+        let html = mathCache.get(key);
+        if (html != null) return html;
         if (window.katex) {
-            try { return window.katex.renderToString(tex, { displayMode: display, throwOnError: false, output: 'html' }); } catch (e) { /* fall through */ }
+            try {
+                html = window.katex.renderToString(tex, { displayMode: display, throwOnError: false, strict: 'ignore', trust: false, macros: Object.assign({}, KATEX_MACROS), maxExpand: 500 });
+            } catch (e) { html = null; }
         }
-        return `<code>${esc(tex)}</code>`;
+        if (html == null) html = `<code>${esc(tex)}</code>`;
+        html = `<span class="gs-tex${display ? ' gs-tex-d' : ''}" data-tex="${esc(tex)}" title="Click to copy LaTeX">${html}</span>`;
+        if (mathCache.size > 800) mathCache.clear();
+        mathCache.set(key, html);
+        return html;
+    }
+    const pendingMath = (tex) => `<div class="gs-math gs-math-pending"><code>${esc(tex)}</code></div>`;
+    const RUN_LANGS = /^(ggb|geogebra)$/i;
+    function codeBlock(lang, code, open) {
+        const run = RUN_LANGS.test(lang);
+        const label = run ? 'GeoGebra' : (lang || 'Code');
+        const btns = open ? '' : (run ? '<button class="gs-code-btn" data-gs-run>Run in GeoGebra</button>' : '') + '<button class="gs-code-btn" data-gs-copy>Copy</button>';
+        return `<div class="gs-code${run ? ' gs-code-ggb' : ''}"><div class="gs-code-head"><span>${esc(label)}</span><span class="gs-code-btns">${btns}</span></div><pre><code>${esc(code)}</code></pre></div>`;
     }
     function inline(s) {
-        // s is already HTML-escaped; placeholders protect code and math.
+        // s is already HTML-escaped; \u0000n\u0000 placeholders hold code and math.
         return s
-            .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-            .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>')
-            .replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, '<a href="$2" data-ext="1">$1</a>');
+            .replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, '<a href="$2" data-ext="1">$1</a>')
+            .replace(/(^|[\s(])(https:\/\/[^\s<)]+[^\s<).,;:!?'"])/g, '$1<a href="$2" data-ext="1">$2</a>')
+            .replace(/\*\*\*([^*]+)\*\*\*/g, '<strong><em>$1</em></strong>')
+            .replace(/\*\*([^*]+?)\*\*/g, '<strong>$1</strong>')
+            .replace(/(^|[^\w])__([^_]+?)__(?!\w)/g, '$1<strong>$2</strong>')
+            .replace(/(^|[^*\w])\*([^*\s](?:[^*]*[^*\s])?)\*(?!\*)/g, '$1<em>$2</em>')
+            .replace(/(^|[^\w])_([^_\s](?:[^_]*[^_\s])?)_(?!\w)/g, '$1<em>$2</em>')
+            .replace(/~~([^~]+)~~/g, '<del>$1</del>')
+            .replace(/==([^=\s][^=]*?)==/g, '<mark>$1</mark>');
     }
+    function splitRow(line) {
+        let t = line.trim();
+        if (t.startsWith('|')) t = t.slice(1);
+        if (t.endsWith('|') && !t.endsWith('\\|')) t = t.slice(0, -1);
+        return t.split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|'));
+    }
+    const isDivider = (line) => /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(line) && line.includes('|');
     function markdown(src) {
         const store = [];
         const keep = (html) => `\u0000${store.push(html) - 1}\u0000`;
-        let s = String(src);
-        s = s.replace(/```[a-zA-Z]*\n?([\s\S]*?)(```|$)/g, (_, code) => keep(`<pre><code>${esc(code.replace(/\n$/, ''))}</code></pre>`));
-        s = s.replace(/\$\$([\s\S]+?)\$\$/g, (_, t) => keep(`<div class="gs-math">${renderMath(t.trim(), true)}</div>`));
-        s = s.replace(/\\\[([\s\S]+?)\\\]/g, (_, t) => keep(`<div class="gs-math">${renderMath(t.trim(), true)}</div>`));
-        s = s.replace(/\\\(([\s\S]+?)\\\)/g, (_, t) => keep(renderMath(t, false)));
-        s = s.replace(/(^|[^\\$])\$([^$\n]+?)\$/g, (_, pre, t) => pre + keep(renderMath(t, false)));
-        s = s.replace(/`([^`\n]+)`/g, (_, c) => keep(`<code>${esc(c)}</code>`));
+        let s = String(src).replace(/\r\n?/g, '\n');
+        // 1. Fenced code, line by line (an unclosed fence at the end is still streaming).
+        {
+            const src = s.split('\n');
+            const kept = [];
+            for (let i = 0; i < src.length; i++) {
+                const f = /^\s*(`{3,}|~{3,})\s*([\w+#.-]*)/.exec(src[i]);
+                if (!f) { kept.push(src[i]); continue; }
+                const close = new RegExp('^\\s*' + f[1][0].replace('`', '\\`') + '{' + f[1].length + ',}\\s*$');
+                const body = [];
+                let j = i + 1;
+                while (j < src.length && !close.test(src[j])) body.push(src[j++]);
+                kept.push(keep(codeBlock(f[2], body.join('\n'), j >= src.length)));
+                i = j;
+            }
+            s = kept.join('\n');
+        }
+        // 2. Inline code before math, so `$x` stays code.
+        s = s.replace(/(`+)([^`\n]|[^`\n][\s\S]*?[^`\n])\1(?!`)/g, (_, t, c) => keep(`<code>${esc(c.trim())}</code>`));
+        // 3. Escaped dollars are literal.
+        s = s.replace(/\\\$/g, () => keep('$'));
+        // 4. Display math: $$..$$, \[..\], bare \begin{align}...\end{align}.
+        s = s.replace(/\$\$([\s\S]+?)\$\$/g, (_, t) => '\n' + keep(`<div class="gs-math">${renderMath(t.trim(), true)}</div>`) + '\n');
+        s = s.replace(/\\\[([\s\S]+?)\\\]/g, (_, t) => '\n' + keep(`<div class="gs-math">${renderMath(t.trim(), true)}</div>`) + '\n');
+        s = s.replace(/\\begin\{(equation|align|gather|multline|alignat|eqnarray|flalign)(\*?)\}([\s\S]+?)\\end\{\1\2\}/g,
+            (m) => '\n' + keep(`<div class="gs-math">${renderMath(m.replace(/eqnarray/g, 'align'), true)}</div>`) + '\n');
+        // Unfinished display math while streaming: show the raw TeX quietly.
+        s = s.replace(/\$\$([^$]*)$/, (_, t) => '\n' + keep(pendingMath(t)));
+        s = s.replace(/\\\[((?:(?!\\\])[\s\S])*)$/, (_, t) => '\n' + keep(pendingMath(t)));
+        // 5. Inline math: \(..\) and $..$ (not prices like "$5 and $6").
+        s = s.replace(/\\\(([\s\S]+?)\\\)/g, (_, t) => keep(renderMath(t.trim(), false)));
+        s = s.replace(/(^|[^\\$\w])\$(?![\s$])([^$\n]*?[^\s\\$])\$(?![\d$\w])/g, (_, pre, t) => pre + keep(renderMath(t, false)));
         s = esc(s);
+
         const lines = s.split('\n');
         const out = [];
-        let list = null, para = [];
+        let para = [];
+        let lists = []; // stack of { type, indent, items: [html] }
+        let quote = null;
         const flushPara = () => { if (para.length) { out.push('<p>' + inline(para.join('<br>')) + '</p>'); para = []; } };
-        const flushList = () => { if (list) { out.push(`<${list.type}>` + list.items.map((i) => '<li>' + inline(i) + '</li>').join('') + `</${list.type}>`); list = null; } };
-        for (const raw of lines) {
-            const line = raw.trimEnd();
+        const closeList = () => {
+            while (lists.length) {
+                const l = lists.pop();
+                const html = `<${l.type}${l.start && l.start !== 1 ? ` start="${l.start}"` : ''}>` + l.items.map((i) => '<li>' + i + '</li>').join('') + `</${l.type}>`;
+                if (lists.length) { const p = lists[lists.length - 1]; p.items[p.items.length - 1] += html; } else out.push(html);
+            }
+        };
+        const flushQuote = () => { if (quote) { out.push('<blockquote>' + inline(quote.join('<br>')) + '</blockquote>'); quote = null; } };
+        const flushAll = () => { flushPara(); closeList(); flushQuote(); };
+
+        for (let i = 0; i < lines.length; i++) {
+            const line = lines[i].replace(/\s+$/, '');
             let m;
-            if (!line.trim()) { flushPara(); flushList(); continue; }
-            if ((m = /^(#{1,4})\s+(.*)$/.exec(line))) { flushPara(); flushList(); out.push(`<h${Math.min(6, m[1].length + 3)}>${inline(m[2])}</h${Math.min(6, m[1].length + 3)}>`); continue; }
-            if ((m = /^\s*[-*•]\s+(.*)$/.exec(line))) { flushPara(); if (!list || list.type !== 'ul') { flushList(); list = { type: 'ul', items: [] }; } list.items.push(m[1]); continue; }
-            if ((m = /^\s*\d+[.)]\s+(.*)$/.exec(line))) { flushPara(); if (!list || list.type !== 'ol') { flushList(); list = { type: 'ol', items: [] }; } list.items.push(m[1]); continue; }
-            if (/^\u0000\d+\u0000$/.test(line.trim())) { flushPara(); flushList(); out.push(line.trim()); continue; }
-            flushList();
+            if (quote && !/^\s*&gt;/.test(line) && line.trim()) { quote.push(line); continue; }
+            if (!line.trim()) { flushPara(); flushQuote(); if (lists.length && !(lines[i + 1] || '').match(/^\s*([-*+•]|\d+[.)])\s+/)) closeList(); continue; }
+            if ((m = /^\s*&gt;\s?(.*)$/.exec(line))) { flushPara(); closeList(); (quote = quote || []).push(m[1]); continue; }
+            if ((m = /^(#{1,6})\s+(.*?)\s*#*$/.exec(line))) { flushAll(); const n = Math.min(6, m[1].length + 2); out.push(`<h${n}>${inline(m[2])}</h${n}>`); continue; }
+            if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) { flushAll(); out.push('<hr>'); continue; }
+            // Table: header row, divider row, then body rows.
+            if (line.includes('|') && i + 1 < lines.length && isDivider(lines[i + 1])) {
+                flushAll();
+                const head = splitRow(line);
+                const align = splitRow(lines[i + 1]).map((c) => (/^:-+:$/.test(c) ? 'center' : /-+:$/.test(c) ? 'right' : ''));
+                const rows = [];
+                i += 2;
+                while (i < lines.length && lines[i].includes('|') && lines[i].trim()) { rows.push(splitRow(lines[i])); i++; }
+                i--;
+                const cell = (tag, c, k) => `<${tag}${align[k] ? ` style="text-align:${align[k]}"` : ''}>${inline(c)}</${tag}>`;
+                out.push('<div class="gs-table"><table><thead><tr>' + head.map((c, k) => cell('th', c, k)).join('') + '</tr></thead><tbody>'
+                    + rows.map((r) => '<tr>' + head.map((_, k) => cell('td', r[k] || '', k)).join('') + '</tr>').join('') + '</tbody></table></div>');
+                continue;
+            }
+            if ((m = /^(\s*)([-*+•]|(\d+)[.)])\s+(.*)$/.exec(line))) {
+                flushPara(); flushQuote();
+                const indent = m[1].replace(/\t/g, '    ').length;
+                const type = m[3] ? 'ol' : 'ul';
+                while (lists.length && (indent < lists[lists.length - 1].indent || (indent === lists[lists.length - 1].indent && lists[lists.length - 1].type !== type))) {
+                    const l = lists.pop();
+                    const html = `<${l.type}${l.start && l.start !== 1 ? ` start="${l.start}"` : ''}>` + l.items.map((x) => '<li>' + x + '</li>').join('') + `</${l.type}>`;
+                    if (lists.length) { const p = lists[lists.length - 1]; p.items[p.items.length - 1] += html; } else out.push(html);
+                }
+                if (!lists.length || indent > lists[lists.length - 1].indent) lists.push({ type, indent, items: [], start: m[3] ? +m[3] : 0 });
+                let item = m[4];
+                const task = /^\[([ xX])\]\s+(.*)$/.exec(item);
+                item = task ? `<span class="gs-task${task[1] !== ' ' ? ' done' : ''}"></span>${inline(task[2])}` : inline(item);
+                lists[lists.length - 1].items.push(item);
+                continue;
+            }
+            if (lists.length && /^\s{2,}\S/.test(line)) { // continuation of a list item
+                const l = lists[lists.length - 1];
+                const t = line.trim();
+                l.items[l.items.length - 1] += /^\u0000\d+\u0000$/.test(t) ? t : '<br>' + inline(t);
+                continue;
+            }
+            if (/^\u0000\d+\u0000$/.test(line.trim())) { flushPara(); closeList(); out.push(line.trim()); continue; }
+            closeList();
             para.push(line);
         }
-        flushPara(); flushList();
-        return out.join('').replace(/\u0000(\d+)\u0000/g, (_, i) => store[+i]);
+        flushAll();
+        let html = out.join('');
+        for (let n = 0; n < 3 && /\u0000\d+\u0000/.test(html); n++) html = html.replace(/\u0000(\d+)\u0000/g, (_, k) => store[+k]);
+        return html;
     }
 
     // ---------- UI: launcher, panel, quick bar, settings ----------
@@ -339,6 +520,7 @@
     function buildUI() {
         ui.modelChip = h('button', { class: 'gs-chip gs-model', title: 'Model and effort', onclick: () => openSettings() });
         ui.thread = h('div', { class: 'gs-thread' });
+        setTimeout(wireThread, 0);
         ui.empty = h('div', { class: 'gs-empty' },
             h('p', {}, 'Ask about anything in your construction. Right-click an object or the graph for quick AI actions.'),
             h('div', { class: 'gs-suggest' },
@@ -443,6 +625,7 @@
     async function newChat() {
         await host.newChat();
         currentRun = null;
+        turns.length = 0;
         ui.thread.innerHTML = '';
         ui.thread.append(ui.empty);
         setBusy(false);
@@ -468,16 +651,21 @@
         if (ui.empty.isConnected) ui.empty.remove();
         const context = buildContext(target);
         const userEl = h('div', { class: 'gs-msg gs-user' }, target && target.label ? h('div', { class: 'gs-about' }, T.about + target.label) : null, h('div', { class: 'gs-bubble' }, text));
+        const turn = { text, target, userEl, bot: null, runId: null, raw: '' };
         ui.thread.append(userEl);
         const bot = h('div', { class: 'gs-msg gs-bot' });
         const status = h('div', { class: 'gs-status' }, h('span', { class: 'gs-pulse' }), h('span', {}, 'Thinking'));
         bot.append(status);
         ui.thread.append(bot);
+        turn.bot = bot;
+        userEl._gsTurn = bot._gsTurn = turn;
+        turns.push(turn);
         scrollDown(true);
         setContextChip(null);
         setBusy(true);
-        currentRun = { runId: null, bot, status, textEl: null, textBuf: '', thinkEl: null, thinkBuf: '', tools: new Map(), queued: [] };
+        currentRun = { runId: null, turn, bot, status, textEl: null, textBuf: '', allText: '', thinkEl: null, thinkBuf: '', tools: new Map(), queued: [] };
         const runId = await host.ask(text, context);
+        turn.runId = runId;
         if (currentRun) {
             currentRun.runId = runId;
             for (const ev of currentRun.queued) onEvent(ev);
@@ -502,6 +690,7 @@
     const TOOL_LABEL = {
         get_construction: 'Read the construction', inspect_object: 'Inspected', cas: 'CAS', look: 'Looked at the drawing',
         run_commands: 'Ran', style_object: 'Styled', delete_objects: 'Deleted', set_view: 'Moved the view',
+        ggb_api: 'API', get_xml: 'Read the XML', set_xml: 'Changed the XML', list_api: 'Listed the API',
     };
 
     function onEvent(ev) {
@@ -525,6 +714,7 @@
                 scheduleRender();
                 break;
             case 'text-start':
+                r.allTextBreak = true;
                 if (r.textEl && r.textBuf.trim()) { r.textBuf += '\n\n'; }
                 if (!r.textEl) { r.textEl = h('div', { class: 'gs-text' }); r.bot.insertBefore(r.textEl, r.status); }
                 else if (r.textEl.nextSibling !== r.status) { // a tool ran in between: start a new text block
@@ -534,7 +724,9 @@
                 break;
             case 'text':
                 if (!r.textEl) onEvent({ runId: r.runId, type: 'text-start' });
+                if (r.allTextBreak) { if (r.allText) r.allText += '\n\n'; r.allTextBreak = false; }
                 r.textBuf += ev.text;
+                r.allText += ev.text;
                 scheduleRender();
                 break;
             case 'tool-pending':
@@ -590,6 +782,10 @@
         if (name === 'inspect_object' || name === 'style_object') return input.name || '';
         if (name === 'delete_objects') return (input.names || []).join(', ');
         if (name === 'set_view') return `x ${input.xmin}…${input.xmax}, y ${input.ymin}…${input.ymax}`;
+        if (name === 'ggb_api') return short(`${input.method}(${(input.args || []).map((a) => JSON.stringify(a)).join(', ')})`, 90);
+        if (name === 'get_xml') return input.name || 'whole file';
+        if (name === 'set_xml') return input.mode === 'replace' ? 'replace all' : 'merge';
+        if (name === 'look') return input.view && input.view !== 'graphics' ? input.view : '';
         return '';
     }
 
@@ -597,13 +793,15 @@
         const r = currentRun;
         if (!r) return;
         r.status.remove();
+        if (r.turn) r.turn.raw = r.allText;
         if (r.textEl) r.textEl.innerHTML = markdown(r.textBuf);
         if (r.thinkEl) r.thinkEl.querySelector('.gs-think-body').innerHTML = markdown(r.thinkBuf || '_No summary._');
         r.bot.querySelectorAll('a[data-ext]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); host.openExternal(a.href); }));
         const foot = h('div', { class: 'gs-msg-foot' });
         if (edited) {
+            const snap = runHeavy ? runSnapshot : null;
             const undoBtn = h('button', { class: 'gs-pill', html: ICON.undo + '<span>Undo changes</span>', onclick: () => {
-                try { api().undo(); } catch (e) { /* ignore */ }
+                try { if (snap) { api().setXML(snap); api().setUndoPoint(); } else api().undo(); } catch (e) { /* ignore */ }
                 undoBtn.disabled = true;
                 undoBtn.querySelector('span').textContent = 'Undone';
             } });
@@ -617,6 +815,170 @@
     }
     function fmtTok(n) { return n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + 'k' : String(n); }
     function markEdited() { /* reserved for live indicators */ }
+
+    // ---------- copy, run, right-click menu, edit ----------
+    async function copyText(text) {
+        try { await navigator.clipboard.writeText(text); return true; } catch (e) { /* fall back */ }
+        const ta = h('textarea', { style: 'position:fixed;left:-9999px;top:0' });
+        ta.value = text;
+        document.body.append(ta);
+        ta.select();
+        let ok = false;
+        try { ok = document.execCommand('copy'); } catch (e) { /* ignore */ }
+        ta.remove();
+        return ok;
+    }
+    let flashEl = null, flashTimer = 0;
+    function flash(text, x, y) {
+        if (!flashEl) { flashEl = h('div', { class: 'gs-flash' }); document.body.append(flashEl); }
+        flashEl.textContent = text;
+        flashEl.style.left = x + 'px';
+        flashEl.style.top = y + 'px';
+        flashEl.classList.add('show');
+        clearTimeout(flashTimer);
+        flashTimer = setTimeout(() => flashEl.classList.remove('show'), 1100);
+    }
+    const at = (el) => { const b = el.getBoundingClientRect(); return [b.left + b.width / 2, b.top]; };
+
+    // Plain text of a reply: Markdown markers gone, formulas kept as $LaTeX$.
+    function plainText(root) {
+        const c = root.cloneNode(true);
+        c.querySelectorAll('.gs-tex').forEach((m) => { const t = m.getAttribute('data-tex'); m.replaceWith(m.classList.contains('gs-tex-d') ? `$$${t}$$` : `$${t}$`); });
+        c.querySelectorAll('.gs-code-head').forEach((e) => e.remove());
+        c.querySelectorAll('.gs-think, .gs-tool, .gs-msg-foot, .gs-status').forEach((e) => e.remove());
+        const holder = h('div', { style: 'position:fixed;left:-9999px;top:0;white-space:normal' }, c);
+        document.body.append(holder);
+        const text = holder.innerText.replace(/\n{3,}/g, '\n\n').trim();
+        holder.remove();
+        return text;
+    }
+    function transcript() {
+        return turns.map((t) => `**You:** ${t.text}\n\n**AI:** ${t.raw || (t.bot ? plainText(t.bot) : '')}`).join('\n\n---\n\n');
+    }
+
+    async function runCodeBlock(btn) {
+        const code = btn.closest('.gs-code').querySelector('pre').innerText;
+        const commands = code.split('\n').map((l) => l.trim()).filter((l) => l && !/^(#|\/\/)/.test(l));
+        if (!commands.length || !ready()) return;
+        const g = api();
+        try { g.setErrorDialogsActive(false); } catch (e) { /* ignore */ }
+        const r = await tools.run_commands({ commands });
+        try { g.setErrorDialogsActive(true); g.setUndoPoint(); } catch (e) { /* ignore */ }
+        const failed = (r.result || []).filter((x) => !x.ok).length;
+        const [x, y] = at(btn);
+        flash(failed ? `${failed} of ${commands.length} did not work` : (commands.length === 1 ? 'Done' : `Ran ${commands.length} commands`), x, y);
+    }
+
+    let ctxEl = null;
+    function closeCtx() { if (ctxEl) { ctxEl.remove(); ctxEl = null; } }
+    function showCtx(items, x, y) {
+        closeCtx();
+        ctxEl = h('div', { class: 'gs-ctx', role: 'menu' });
+        for (const it of items) {
+            if (it === '-') { if (ctxEl.lastChild && ctxEl.lastChild.tagName !== 'HR') ctxEl.append(h('hr')); continue; }
+            ctxEl.append(h('button', { role: 'menuitem', disabled: it.disabled || false, html: (it.icon || '') + `<span>${esc(it.label)}</span>`, onclick: (e) => { closeCtx(); it.run(e); } }));
+        }
+        document.body.append(ctxEl);
+        const w = ctxEl.offsetWidth, hgt = ctxEl.offsetHeight;
+        ctxEl.style.left = Math.max(4, Math.min(x, innerWidth - w - 4)) + 'px';
+        ctxEl.style.top = Math.max(4, Math.min(y, innerHeight - hgt - 4)) + 'px';
+        const first = ctxEl.querySelector('button:not(:disabled)');
+        if (first) first.focus({ preventScroll: true });
+    }
+    const IC_COPY = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>';
+    const IC_EDIT = ICON.draw;
+    const IC_RETRY = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4.5h-4.5"/></svg>';
+    const IC_TEX = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 5H7l6 7-6 7h11"/></svg>';
+
+    function onThreadMenu(e) {
+        const msg = e.target.closest('.gs-msg');
+        if (!msg || !msg._gsTurn) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const turn = msg._gsTurn;
+        const isUser = msg.classList.contains('gs-user');
+        const sel = String(getSelection() || '').trim();
+        const tex = e.target.closest('.gs-tex');
+        const code = e.target.closest('.gs-code');
+        const busy = !!currentRun;
+        const items = [];
+        if (sel) items.push({ label: 'Copy selection', icon: IC_COPY, run: () => copyText(sel) });
+        if (tex) items.push({ label: 'Copy LaTeX', icon: IC_TEX, run: () => copyText(tex.getAttribute('data-tex')) });
+        if (code) items.push({ label: 'Copy code', icon: IC_COPY, run: () => copyText(code.querySelector('pre').innerText) });
+        if (code && code.classList.contains('gs-code-ggb')) items.push({ label: 'Run in GeoGebra', icon: ICON.draw, run: () => runCodeBlock(code.querySelector('[data-gs-run]')) });
+        if (items.length) items.push('-');
+        if (isUser) {
+            items.push({ label: 'Copy message', icon: IC_COPY, run: () => copyText(turn.text) });
+            items.push({ label: 'Edit message', icon: IC_EDIT, run: () => startEdit(turn) });
+        } else {
+            const done = currentRun == null || currentRun.turn !== turn;
+            items.push({ label: 'Copy reply', icon: IC_COPY, disabled: !done, run: () => copyText(plainText(turn.bot)) });
+            items.push({ label: 'Copy as Markdown', icon: IC_TEX, disabled: !done || !turn.raw, run: () => copyText(turn.raw) });
+            items.push({ label: 'Edit question', icon: IC_EDIT, run: () => startEdit(turn) });
+            items.push({ label: 'Try again', icon: IC_RETRY, disabled: busy, run: () => resend(turn, turn.text) });
+        }
+        items.push('-');
+        items.push({ label: 'Copy whole chat', icon: IC_COPY, disabled: !turns.length, run: () => copyText(transcript()) });
+        showCtx(items, e.clientX, e.clientY);
+    }
+
+    function startEdit(turn) {
+        if (!turn.userEl.isConnected || turn.userEl.querySelector('.gs-edit')) return;
+        const bubble = turn.userEl.querySelector('.gs-bubble');
+        const ta = h('textarea', { spellcheck: 'false' });
+        ta.value = turn.text;
+        const cancel = () => { box.remove(); bubble.style.display = ''; };
+        const send = () => { const t = ta.value.trim(); if (!t) return; cancel(); resend(turn, t); };
+        ta.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
+            else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancel(); }
+        });
+        const box = h('div', { class: 'gs-edit' }, ta, h('div', { class: 'gs-edit-row' },
+            h('span', { class: 'gs-edit-hint' }, 'Replies after this are replaced'),
+            h('button', { class: 'gs-btn-sm', onclick: cancel }, 'Cancel'),
+            h('button', { class: 'gs-btn-sm primary', onclick: send }, 'Send')));
+        bubble.style.display = 'none';
+        bubble.after(box);
+        ta.focus();
+        ta.setSelectionRange(ta.value.length, ta.value.length);
+        ta.style.height = Math.min(220, Math.max(64, ta.scrollHeight + 2)) + 'px';
+    }
+
+    // Drop this question and everything after it (here and in Claude's
+    // memory of the chat), then ask again from that point.
+    async function resend(turn, text) {
+        if (currentRun) {
+            await host.stop();
+            for (let i = 0; i < 100 && currentRun; i++) await sleep(50);
+            if (currentRun) return;
+        }
+        const idx = turns.indexOf(turn);
+        if (idx < 0) return;
+        const gone = turns.splice(idx);
+        await host.truncate(gone.map((t) => t.runId).filter(Boolean));
+        let el = turn.userEl;
+        while (el) { const next = el.nextSibling; el.remove(); el = next; }
+        if (!turns.length) ui.thread.append(ui.empty);
+        await ask(text, turn.target);
+        const last = turns[turns.length - 1];
+        if (last && text !== turn.text) last.userEl.append(h('div', { class: 'gs-edited' }, 'Edited'));
+    }
+
+    function wireThread() {
+        ui.thread.addEventListener('contextmenu', onThreadMenu);
+        ui.thread.addEventListener('click', (e) => {
+            const run = e.target.closest('[data-gs-run]');
+            if (run) { runCodeBlock(run); return; }
+            const cp = e.target.closest('[data-gs-copy]');
+            if (cp) { copyText(cp.closest('.gs-code').querySelector('pre').innerText).then(() => { const [x, y] = at(cp); flash('Copied', x, y); }); return; }
+            const tex = e.target.closest('.gs-tex');
+            if (tex && !String(getSelection() || '')) { copyText(tex.getAttribute('data-tex')).then(() => flash('LaTeX copied', e.clientX, e.clientY - 6)); }
+        });
+        ui.thread.addEventListener('scroll', closeCtx, { passive: true });
+        document.addEventListener('mousedown', (e) => { if (ctxEl && !ctxEl.contains(e.target)) closeCtx(); }, true);
+        document.addEventListener('keydown', (e) => { if (ctxEl && e.key === 'Escape') { e.stopPropagation(); closeCtx(); } }, true);
+        window.addEventListener('blur', closeCtx);
+    }
 
     // ---------- settings sheet ----------
     async function openSettings() {
@@ -872,7 +1234,7 @@
     });
     host.onEvent(onEvent);
 
-    window.GeoSmart = { runTool, ask, openQuick, togglePanel, openSettings, markdown, _test: { decorateMenu, objectFromText, graphPoint, buildContext } };
+    window.GeoSmart = { runTool, ask, openQuick, togglePanel, openSettings, markdown, _test: { decorateMenu, objectFromText, graphPoint, buildContext, turns, resend, startEdit, onThreadMenu, transcript, plainText } };
 
     // ---------- boot ----------
     (async function boot() {

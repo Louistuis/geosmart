@@ -10,8 +10,10 @@ Website: [gs.lou15.com](https://gs.lou15.com)
 
 - **Right-click items** in GeoGebra's own menus: *Explain f with AI*, *Analyse f with AI*, *Draw here with AI…*, *Ask AI…* (in Norwegian when GeoGebra runs in Norwegian).
 - **Shortcuts:** quick ask ⌘K / Ctrl+K, side panel ⌘J / Ctrl+J, settings ⌘, / Ctrl+,, stop ⌘. / Ctrl+. and Option/Alt-right-click straight to quick ask. On macOS there is also an **AI** menu.
-- Claude works on the live construction through GeoGebra's own API: runs input-bar commands, checks maths with GeoGebra's CAS, looks at a screenshot of the drawing, styles and deletes objects, moves the view.
-- **One-step undo** for everything the AI changed in a reply.
+- **Full control of GeoGebra.** Claude runs input-bar commands, checks maths with GeoGebra's CAS, calls any method of GeoGebra's JavaScript API (views, perspective, axes, grid, animation, traces, layers, scripts), reads and writes GeoGebra's XML for settings nothing else reaches, and looks at the drawing or the whole window.
+- **Rich replies:** tables, nested and task lists, quotes, LaTeX via KaTeX (inline, display and aligned; click a formula to copy its LaTeX), and code blocks with Copy. GeoGebra command blocks get a **Run in GeoGebra** button.
+- **Right-click any message** to copy it (plain text, Markdown or LaTeX), copy the whole chat, try again, or edit an earlier question and continue from there.
+- **One-step undo** for everything the AI changed in a reply, even a full rebuild.
 - Your choice of **Claude Sonnet 5.5 or Opus 5.5** and the **effort** level (low, medium, high, extra high, max). Optional reasoning summaries and a read-only mode.
 - Your **own Anthropic API key**, stored encrypted (macOS Keychain, or Windows encryption tied to your user account) and sent only to Anthropic.
 
