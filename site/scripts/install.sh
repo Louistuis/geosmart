@@ -23,6 +23,11 @@ main() {
   [ "$(uname -s)" = Darwin ] || fail "This is the macOS setup. On Windows, open PowerShell and run:  irm https://gs.lou15.com | iex"
   [ -d "$APP" ] || fail "GeoGebra Classic 6 is not in Applications. Install it first: https://apps.apple.com/app/geogebra-classic-6/id1182481622"
 
+  # Re-signing writes a temporary copy of GeoGebra's ~360 MB Electron framework,
+  # and a full disk makes codesign fail with a vague "internal error".
+  local FREE_MB; FREE_MB=$(df -m /Applications | awk 'NR==2 {print $4}')
+  [ "${FREE_MB:-0}" -ge 1500 ] || fail "Only ${FREE_MB:-?} MB free on this Mac. Free up about 1.5 GB, then run this again."
+
   if running; then
     step "GeoGebra is open and has to close first. If it has unsaved work it will ask you to save."
     printf '  Press Return to close it, or Ctrl+C to stop. '
@@ -38,7 +43,11 @@ main() {
   curl -fsSL "$ZIP" -o "$TMP/geosmart.zip" || fail "Download failed. Check your connection and try again."
   ditto -x -k "$TMP/geosmart.zip" "$TMP"
   cd "$TMP/GeoSmart"
-  step "Version $(cat VERSION). Your Mac password is needed to change the app."
+  if sudo -n true 2>/dev/null; then
+    step "Version $(cat VERSION). Changing GeoGebra."
+  else
+    step "Version $(cat VERSION). Enter your Mac password when sudo asks (nothing shows while you type)."
+  fi
   if [ "$MODE" = uninstall ]; then
     sudo ./patch.sh --restore </dev/tty
     printf '\n%s✓%s GeoSmart removed. GeoGebra is back to its original files.\n\n' "$P" "$N"

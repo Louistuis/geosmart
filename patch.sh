@@ -43,5 +43,5 @@ fi
 # the App Store sandbox (GeoSmart needs the Keychain tool); GeoGebra's own
 # settings then live in ~/Library/Application Support/GeoGebra.
 codesign --force --deep --sign - "$TARGET" 2>&1 | grep -v "replacing existing signature" || true
-codesign --verify --deep "$TARGET"
+codesign --verify --deep "$TARGET" || { echo "Signing GeoGebra failed. This usually means the disk is almost full: free about 1.5 GB and run this again."; exit 1; }
 [ "$MODE" = "restore" ] || echo "Done. Open GeoGebra and press Cmd+, to add your Anthropic API key."
