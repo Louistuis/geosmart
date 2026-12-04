@@ -3,301 +3,263 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>GeoSmart</title>
-<meta name="description" content="Claude, ChatGPT or Gemini inside the GeoGebra Classic 6 you already have, on macOS and Windows. Right-click any object to explain it, analyse it or draw something new. Set up with one command. Free and MIT licensed.">
+<title>GeoSmart: AI inside GeoGebra Classic 6</title>
+<meta name="description" content="Claude, ChatGPT or Gemini inside the GeoGebra Classic 6 you already have, on macOS and Windows. Right-click any object to explain it, analyse it or draw something new. One command to set up. Free and MIT licensed.">
 <meta property="og:title" content="GeoSmart">
-<meta property="og:description" content="Claude, ChatGPT or Gemini inside GeoGebra Classic 6. Set up with one command on macOS and Windows.">
+<meta property="og:description" content="AI inside GeoGebra Classic 6. Claude, ChatGPT or Gemini. One command on macOS and Windows.">
 <meta property="og:image" content="https://gs.lou15.com/menu-zoom.webp">
-<meta name="theme-color" content="#f7f7f9">
+<meta property="og:url" content="https://gs.lou15.com/">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f8f8fa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#100f15" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/louis-studios-theme.css">
 <link rel="stylesheet" href="/louis-studios-site.css">
-<style>
-/* Blocks composed by the Louis Studios designer (direction dir_MHrG5Mz_tdil, page pg_1aqmew0). */
-
-/* Nav: float */
-.lsb-nav { position: sticky; top: 12px; z-index: 40; padding: 12px var(--lss-gutter) 0; }
-.lsb-nav .lsb-bar { max-width: 1080px; margin: 0 auto; display: flex; align-items: center; gap: 28px; justify-content: space-between; padding: 8px 8px 8px 18px; border-radius: var(--lss-r-lg);
-  background: color-mix(in srgb, var(--ls-surface) 86%, transparent); backdrop-filter: blur(14px) saturate(1.3); -webkit-backdrop-filter: blur(14px) saturate(1.3); border: 1px solid var(--ls-line); box-shadow: var(--lss-shadow); }
-.lsb-nav .lsb-brand { display: flex; align-items: center; gap: 10px; font-family: var(--ls-font-display); font-weight: var(--ls-display-weight); font-size: 19px; letter-spacing: -0.02em; text-decoration: none; white-space: nowrap; }
-.lsb-nav .lsb-brand img { width: 26px; height: 26px; }
-.lsb-nav .lsb-links { display: flex; gap: clamp(18px, 2.4vw, 36px); margin: 0 auto; padding: 0; list-style: none; }
-.lsb-nav .lsb-links a { color: var(--ls-muted); text-decoration: none; font-size: 15px; transition: color var(--ls-duration-fast) var(--ls-ease); }
-.lsb-nav .lsb-links a:hover { color: var(--ls-ink); }
-.lsb-nav .lsb-cta { min-height: 40px; padding: 0 18px; font-size: 15px; }
-@media (max-width: 700px) { .lsb-nav .lsb-links { display: none; } }
-
-/* Hero: frame, with the real GeoGebra screenshot */
-.lsb-hero { padding-block: clamp(56px, 8vw, 120px) var(--lss-section); }
-.lsb-hero .lsb-copy { display: grid; justify-items: center; gap: 24px; text-align: center; }
-.lsb-hero .lss-h1 { max-width: 12em; }
-.lsb-hero .lsb-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px 22px; }
-.lsb-hero .lsb-frame { margin-top: clamp(44px, 6vw, 88px); padding: clamp(8px, 1.2vw, 14px); border: 1px solid var(--ls-line); border-radius: var(--lss-r-lg); background: var(--ls-surface); }
-.lsb-hero .lsb-art { border-radius: var(--lss-r); overflow: hidden; border: 1px solid var(--ls-line); }
-.lsb-hero .lsb-cap { margin: 16px 0 0; text-align: center; color: var(--ls-muted); font-size: 14px; }
-@keyframes lsb-rise { from { opacity: .001; transform: translateY(.4em); filter: blur(6px); } to { opacity: 1; transform: none; filter: none; } }
-.lsb-rise { animation: lsb-rise calc(var(--ls-duration) * 1.6) var(--ls-ease) both; }
-.lsb-d1 { animation-delay: calc(var(--ls-duration) * .25); }
-.lsb-d2 { animation-delay: calc(var(--ls-duration) * .45); }
-.lsb-d3 { animation-delay: calc(var(--ls-duration) * .7); }
-
-/* Shared section head */
-.lsb-head { display: grid; gap: 14px; justify-items: center; text-align: center; margin-bottom: clamp(36px, 5vw, 64px); }
-.lsb-head .lss-h2 { max-width: 16em; }
-
-/* Setup */
-.lsb-setup { background: var(--ls-surface); border-block: 1px solid var(--ls-line); }
-.seg { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--ls-raised); border: 1px solid var(--ls-line); }
-.seg button { appearance: none; border: 1px solid transparent; background: none; height: 34px; padding: 0 28px; border-radius: 7px; font: 500 14px/1 var(--ls-font-text); color: var(--ls-muted); cursor: pointer; transition: color var(--ls-duration-fast) var(--ls-ease); }
-.seg button[aria-selected="true"] { background: var(--ls-surface); border-color: var(--ls-line); color: var(--ls-ink); }
-.lsb-seg-row { display: flex; justify-content: center; margin-bottom: 22px; }
-.card { max-width: 760px; margin: 0 auto; background: var(--ls-bg); border: 1px solid var(--ls-line); border-radius: var(--lss-r-lg); padding: 30px 32px 26px; }
-.card[hidden] { display: none; }
-.label { font: 600 12px/1 var(--ls-font-text); color: var(--ls-muted); text-transform: uppercase; letter-spacing: 0.06em; margin: 0 0 12px; }
-.cmd { display: flex; align-items: center; gap: 12px; border: 1px solid var(--ls-line); border-radius: var(--lss-r-control); padding: 0 6px 0 16px; min-height: 56px; background: var(--ls-surface); }
-.cmd code { flex: 1; min-width: 0; font: 15.5px/1.4 var(--ls-font-mono); color: var(--ls-ink); white-space: nowrap; overflow-x: auto; scrollbar-width: none; padding: 14px 0; }
-.cmd code::-webkit-scrollbar { display: none; }
-.copy { appearance: none; flex: none; height: 42px; padding: 0 18px; border: 0; border-radius: var(--lss-r-sm); background: var(--ls-accent); color: var(--ls-on-accent); font: 600 14px/1 var(--ls-font-text); cursor: pointer; min-width: 80px; transition: background var(--ls-duration-fast) var(--ls-ease); }
-.copy:hover { background: var(--ls-accent-2); }
-ol.steps { margin: 24px 0 0; padding: 0; list-style: none; counter-reset: s; }
-ol.steps li { counter-increment: s; position: relative; padding: 15px 0 15px 36px; border-top: 1px solid var(--ls-line); font-size: 16px; line-height: 1.5; }
-ol.steps li::before { content: counter(s); position: absolute; left: 0; top: 15px; font: 600 15px/1.6 var(--ls-font-mono); color: var(--ls-accent); }
-.steps .sub { color: var(--ls-muted); }
-.steps a, .aside a, .small a, .lss-text a { color: var(--ls-accent); text-decoration: none; }
-.steps a:hover, .aside a:hover, .small a:hover, .lss-text a:hover { text-decoration: underline; }
-kbd { font: 500 0.88em/1 var(--ls-font-text); padding: 3px 8px 4px; border-radius: var(--lss-r-sm); border: 1px solid var(--ls-line); background: var(--ls-raised); color: var(--ls-ink); white-space: nowrap; }
-.aside { margin: 4px 0 0; padding-top: 16px; border-top: 1px solid var(--ls-line); color: var(--ls-muted); font-size: 14px; line-height: 1.6; }
-.aside code { font: 13px/1.4 var(--ls-font-mono); color: var(--ls-ink); overflow-wrap: anywhere; }
-.small { color: var(--ls-muted); font-size: 14px; margin: 22px 0 0; text-align: center; }
-
-/* In practice */
-.lsb-shot { border-radius: var(--lss-r-lg); border: 1px solid var(--ls-line); background: var(--ls-surface); padding: clamp(8px, 1.2vw, 14px); }
-.lsb-shot img { border-radius: var(--lss-r); border: 1px solid var(--ls-line); }
-
-/* Features: columns */
-.lsb-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: clamp(28px, 4vw, 56px); margin: 0; padding: 0; list-style: none; }
-.lsb-cols li { display: grid; align-content: start; gap: 12px; padding-top: 22px; border-top: 2px solid var(--ls-accent); text-align: center; justify-items: center; }
-
-/* FAQ: split */
-.lsb-faq { background: var(--ls-surface); border-block: 1px solid var(--ls-line); }
-.lsb-split { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 32px clamp(32px, 6vw, 96px); align-items: start; }
-.lsb-split .lsb-head { position: sticky; top: 104px; margin: 0; justify-items: start; text-align: left; }
-.lsb-qs { border-bottom: 1px solid var(--ls-line); }
-.lsb-qs details { border-top: 1px solid var(--ls-line); }
-.lsb-qs summary { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 22px 0; cursor: pointer; list-style: none; }
-.lsb-qs summary::-webkit-details-marker { display: none; }
-.lsb-q { margin: 0; font: 500 clamp(17px, 1.5vw, 20px)/1.35 var(--ls-font-text); letter-spacing: -0.01em; }
-.lsb-plus { position: relative; flex: none; width: 14px; height: 14px; color: var(--ls-accent); }
-.lsb-plus::before, .lsb-plus::after { content: ""; position: absolute; left: 0; top: 6px; width: 14px; height: 1.5px; background: currentColor; transition: transform var(--ls-duration) var(--ls-ease); }
-.lsb-plus::after { transform: rotate(90deg); }
-.lsb-qs details[open] .lsb-plus::after { transform: rotate(0deg); }
-.lsb-qs details .lss-text { padding: 0 0 24px; }
-.lsb-qs code { font: 14px/1.4 var(--ls-font-mono); color: var(--ls-ink); overflow-wrap: anywhere; }
-@media (max-width: 860px) { .lsb-split { grid-template-columns: 1fr; } .lsb-split .lsb-head { position: static; } }
-
-/* CTA: panel, flat */
-.lsb-panel { display: grid; gap: 20px; justify-items: center; text-align: center; padding: clamp(44px, 7vw, 96px) clamp(24px, 6vw, 88px); border-radius: var(--lss-r-lg); background: var(--ls-accent-3); border: 1px solid color-mix(in srgb, var(--ls-accent) 18%, var(--ls-line)); }
-.lsb-panel .lsb-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px 22px; }
-
-/* Footer: line */
-.lsb-footer { padding-block: 36px 40px; border-top: 1px solid var(--ls-line); background: var(--ls-surface); }
-.lsb-footer .lsb-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 18px 40px; }
-.lsb-footer .lsb-brand { display: flex; align-items: center; gap: 9px; font-family: var(--ls-font-display); font-weight: var(--ls-display-weight); font-size: 18px; letter-spacing: -0.02em; text-decoration: none; }
-.lsb-footer .lsb-brand img { width: 22px; height: 22px; }
-.lsb-footer ul { display: flex; flex-wrap: wrap; gap: 10px 28px; margin: 0; padding: 0; list-style: none; }
-.lsb-footer ul a { color: var(--ls-muted); font-size: 15px; text-decoration: none; }
-.lsb-footer ul a:hover { color: var(--ls-ink); }
-.lsb-footer .lsb-legal { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--ls-line); color: var(--ls-muted); font-size: 13px; line-height: 1.6; }
-.lsb-footer .lsb-legal p { margin: 0 0 6px; max-width: 72em; }
-.lsb-footer .lsb-legal a { color: var(--ls-ink); }
-
-@media (max-width: 560px) {
-  .card { padding: 22px 18px 20px; border-radius: var(--lss-r); }
-  .cmd { flex-wrap: wrap; padding: 12px; }
-  .cmd code { white-space: normal; overflow-wrap: anywhere; font-size: 14px; padding: 2px 0; flex-basis: 100%; }
-  .copy { width: 100%; }
-  .lsb-nav .lsb-bar { padding-left: 14px; }
-}
-</style>
+<link rel="preload" as="image" href="/menu-zoom.webp" fetchpriority="high">
+<!-- Composed with the Louis Studios designer: direction dir_fA9ym30-cArN, page pg_vuewsg. Icons from the Icon Room. -->
 </head>
 <body>
-<a class="lss-skip" href="#main">Skip to content</a>
-<header class="lsb-nav">
-  <nav class="lsb-bar" aria-label="Main">
-    <a class="lsb-brand" href="/"><img src="/icon.svg" alt="">GeoSmart</a>
-    <ul class="lsb-links">
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav">
+  <nav class="wrap bar" aria-label="Main">
+    <a class="brand" href="/"><img src="/icon.svg" width="24" height="24" alt="">GeoSmart</a>
+    <ul>
       <li><a href="#features">Features</a></li>
-      <li><a href="#in-practice">In practice</a></li>
+      <li><a href="#models">Models</a></li>
       <li><a href="#faq">Questions</a></li>
       <li><a href="https://github.com/Louistuis/geosmart">GitHub</a></li>
     </ul>
-    <a class="lss-btn lsb-cta" href="#setup">Set up</a>
+    <a class="btn btn--sm" href="#setup">Set up</a>
   </nav>
 </header>
 
 <main id="main">
-  <section class="lsb-hero" id="top" aria-labelledby="hero-title">
-    <div class="lss-wrap lsb-copy">
-      <p class="lss-meta lsb-rise">GeoSmart 2.0 for GeoGebra Classic 6</p>
-      <h1 id="hero-title" class="lss-h1 lsb-rise">AI, inside GeoGebra.</h1>
-      <p class="lss-lead lsb-rise lsb-d1">Right-click a function, a point or an empty spot in GeoGebra Classic 6. Claude, ChatGPT or Gemini explains it, analyses it or builds what you ask, in your own construction.</p>
-      <div class="lsb-actions lsb-rise lsb-d2">
-        <a class="lss-btn" href="#setup">Set up</a>
-        <a class="lss-quiet" href="#in-practice">See it work</a>
+
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="wrap hero-copy">
+      <p class="eyebrow rise">GeoSmart 2.0</p>
+      <h1 id="hero-title" class="h1 rise">AI, inside GeoGebra.</h1>
+      <p class="lead rise d1">Right-click anything in GeoGebra Classic 6. Claude, ChatGPT or Gemini explains it, analyses it or builds what you ask.</p>
+      <div class="actions rise d2">
+        <a class="btn" href="#setup">Set up</a>
+        <a class="more" href="#in-practice">See it work</a>
       </div>
+      <p class="note rise d2">Free and open source. macOS and Windows.</p>
     </div>
-    <div class="lss-wrap">
-      <figure class="lsb-frame lsb-rise lsb-d3" style="margin-inline:0;margin-bottom:0">
-        <div class="lsb-art"><img src="/menu-zoom.webp" width="1800" height="1284" alt="GeoGebra Classic 6 with the right-click menu open on the function f. The last three items are Explain f with AI, Analyse f with AI and Ask AI."></div>
+    <div class="wrap wrap--wide">
+      <figure class="shot shot--hero rise d3" style="--mz:280%;--mx:-108.7%;--my:-49.4%">
+        <div class="frame"><img src="/menu-zoom.webp" width="1800" height="1284" fetchpriority="high" alt="GeoGebra Classic 6 with the right-click menu open on function f. The last three items are Explain f with AI, Analyse f with AI and Ask AI."></div>
+        <figcaption>GeoGebra's own right-click menu, with three new items.</figcaption>
       </figure>
-      <p class="lsb-cap">GeoGebra's own right-click menu, with three items added at the bottom.</p>
     </div>
   </section>
 
-  <section class="lsb-setup lss-section" id="setup" aria-labelledby="setup-title">
-    <div class="lss-wrap">
-      <header class="lsb-head">
-        <p class="lss-meta">Set up</p>
-        <h2 id="setup-title" class="lss-h2">One command. Done.</h2>
-        <p class="lss-lead">Install GeoGebra Classic 6 first. The command downloads the latest GeoSmart, closes GeoGebra if it is open and adds the AI to it.</p>
+  <section class="section band" id="in-practice" aria-labelledby="practice-title">
+    <div class="wrap">
+      <header class="head">
+        <p class="eyebrow">In practice</p>
+        <h2 id="practice-title" class="h2">It works on your construction.</h2>
+        <p class="lead">GeoGebra's own commands, CAS and API. Then it looks at the drawing to check its work.</p>
       </header>
-      <div class="lsb-seg-row">
+    </div>
+    <div class="wrap wrap--wide">
+      <figure class="shot shot--panel" style="--mz:368%;--mx:-268%;--my:-17.1%">
+        <div class="frame"><img src="/panel.webp" width="2000" height="1123" loading="lazy" decoding="async" alt="GeoGebra with the AI panel open on the right. Its three steps are open: it solved f'(x) = 0 with the CAS, ran the commands and looked at the drawing. It marked the maximum in red and the minimum in blue, and explained the shape of x cubed minus 3x."></div>
+        <figcaption>Analyse f. The turning points come from the CAS. The marks are ordinary GeoGebra objects.</figcaption>
+      </figure>
+    </div>
+    <div class="wrap">
+      <ul class="facts">
+        <li><span class="keys-inline"><kbd>&#8984;</kbd> <kbd>K</kbd></span><h3 class="h3">Quick ask</h3><p class="text">Type a request anywhere.</p></li>
+        <li><span class="keys-inline"><kbd>&#8984;</kbd> <kbd>J</kbd></span><h3 class="h3">Side panel</h3><p class="text">The whole conversation, next to your drawing.</p></li>
+        <li><span class="keys-inline"><kbd>&#8984;</kbd> <kbd>,</kbd></span><h3 class="h3">Settings</h3><p class="text">Pick a provider, model and effort.</p></li>
+      </ul>
+      <p class="footnote">Ctrl instead of &#8984; on Windows.</p>
+    </div>
+  </section>
+
+  <section class="section" id="features" aria-labelledby="features-title">
+    <div class="wrap">
+      <header class="head">
+        <p class="eyebrow">Features</p>
+        <h2 id="features-title" class="h2">Everything GeoGebra can do.</h2>
+      </header>
+      <ul class="cards">
+        <li class="card"><svg class="icon" xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g stroke-linecap="round" stroke-linejoin="round"><path d="M7.6 3.5H16.4A4.6 4.6 0 0 1 21 8.1V15.9A4.6 4.6 0 0 1 16.4 20.5H7.6A4.6 4.6 0 0 1 3 15.9V8.1A4.6 4.6 0 0 1 7.6 3.5Z" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="1.29"/><path d="M6.8 15.4L10.2 11.6L13.2 14L17.4 8.8" fill="none" stroke="#6557d2" stroke-width="1.29"/><path d="M17.4 8.8h0.01" fill="none" stroke="#6557d2" stroke-width="1.55"/></g></svg><h3 class="h3">Right-click anything</h3><p class="text">Explain, Analyse or Ask AI on any object. Right-click empty space to draw there.</p></li>
+        <li class="card"><svg class="icon" xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden="true"><defs><mask id="ls-slidersm2" maskUnits="userSpaceOnUse" x="-4" y="-4" width="32" height="32"><rect x="-4" y="-4" width="32" height="32" fill="#fff"/><path d="M6.3 7.5A2.7 2.7 0 1 0 11.7 7.5A2.7 2.7 0 1 0 6.3 7.5Z" fill="#000" stroke="#000" stroke-width="2.29" stroke-linecap="round" stroke-linejoin="round"/></mask><mask id="ls-slidersm3" maskUnits="userSpaceOnUse" x="-4" y="-4" width="32" height="32"><rect x="-4" y="-4" width="32" height="32" fill="#fff"/><path d="M12.3 16.5A2.7 2.7 0 1 0 17.7 16.5A2.7 2.7 0 1 0 12.3 16.5Z" fill="#000" stroke="#000" stroke-width="2.29" stroke-linecap="round" stroke-linejoin="round"/></mask></defs><g stroke-linecap="round" stroke-linejoin="round"><g mask="url(#ls-slidersm3)"><g mask="url(#ls-slidersm2)"><path d="M4 7.5H20" fill="none" stroke="currentColor" stroke-width="1.29"/><path d="M4 16.5H20" fill="none" stroke="currentColor" stroke-width="1.29"/></g><path d="M6.3 7.5A2.7 2.7 0 1 0 11.7 7.5A2.7 2.7 0 1 0 6.3 7.5Z" fill="#6557d2" fill-opacity="0.12" stroke="#6557d2" stroke-width="1.29"/></g><path d="M12.3 16.5A2.7 2.7 0 1 0 17.7 16.5A2.7 2.7 0 1 0 12.3 16.5Z" fill="#6557d2" fill-opacity="0.12" stroke="#6557d2" stroke-width="1.29"/></g></svg><h3 class="h3">Full control</h3><p class="text">Input bar, CAS, any JavaScript API method and GeoGebra's XML. Views, 3D, spreadsheet, sliders, animation and scripts.</p></li>
+        <li class="card"><svg class="icon" xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g stroke-linecap="round" stroke-linejoin="round"><path d="M4.2 9H14.2A5.6 5.6 0 0 1 14.2 20.2H10.6" fill="none" stroke="currentColor" stroke-width="1.29"/><path d="M8 5.2L4.2 9L8 12.8" fill="none" stroke="#6557d2" stroke-width="1.29"/></g></svg><h3 class="h3">One click to undo</h3><p class="text">Every step is listed. One click undoes everything a reply changed.</p></li>
+        <li class="card"><svg class="icon" xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g stroke-linecap="round" stroke-linejoin="round"><path d="M8 3.5H16A5 5 0 0 1 21 8.5V15.5A5 5 0 0 1 16 20.5H8A5 5 0 0 1 3 15.5V8.5A5 5 0 0 1 8 3.5Z" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="1.29"/><path d="M7.6 9h0.01" fill="none" stroke="#6557d2" stroke-width="1.55"/><path d="M7.6 15h0.01" fill="none" stroke="#6557d2" stroke-width="1.55"/><path d="M10.8 9H16.6" fill="none" stroke="currentColor" stroke-width="1.29"/><path d="M10.8 15H15" fill="none" stroke="currentColor" stroke-width="1.29"/></g></svg><h3 class="h3">Rich answers</h3><p class="text">Tables, LaTeX maths you click to copy and command blocks with a Run button. Right-click a message to copy or edit it.</p></li>
+        <li class="card"><svg class="icon" xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g stroke-linecap="round" stroke-linejoin="round"><path d="M7.6 10.5V7.6A4.4 4.4 0 0 1 16.4 7.6V10.5" fill="none" stroke="currentColor" stroke-width="1.29"/><path d="M7.8 10.5H16.2A3.3 3.3 0 0 1 19.5 13.8V18.2A3.3 3.3 0 0 1 16.2 21.5H7.8A3.3 3.3 0 0 1 4.5 18.2V13.8A3.3 3.3 0 0 1 7.8 10.5Z" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="1.29"/><path d="M12 14.6V17.4" fill="none" stroke="#6557d2" stroke-width="1.03"/></g></svg><h3 class="h3">Private</h3><p class="text">Keys and sign-in stay encrypted on your computer and go only to the provider you pick. No GeoSmart server.</p></li>
+        <li class="card"><svg class="icon" xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g stroke-linecap="round" stroke-linejoin="round"><path d="M7.1 3.5H16.9A4.6 4.6 0 0 1 21.5 8.1V15.9A4.6 4.6 0 0 1 16.9 20.5H7.1A4.6 4.6 0 0 1 2.5 15.9V8.1A4.6 4.6 0 0 1 7.1 3.5Z" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="1.29"/><path d="M9.4 9.4L6.6 12L9.4 14.6M14.6 9.4L17.4 12L14.6 14.6" fill="none" stroke="#6557d2" stroke-width="1.29"/></g></svg><h3 class="h3">Free and open</h3><p class="text">MIT licensed. Read every line on <a href="https://github.com/Louistuis/geosmart">GitHub</a>.</p></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="section band" id="models" aria-labelledby="models-title">
+    <div class="wrap">
+      <header class="head">
+        <p class="eyebrow">Models</p>
+        <h2 id="models-title" class="h2">Four ways in.</h2>
+        <p class="lead">Use your ChatGPT plan or bring your own key. Effort from low to max.</p>
+      </header>
+      <ul class="ways">
+        <li class="way way--plan">
+          <h3 class="h3">Continue with ChatGPT</h3>
+          <p class="text">Your ChatGPT plan, through OpenAI's official Sign in with ChatGPT.</p>
+          <ul class="chips" aria-label="Models"><li>GPT-6.2 Astra</li><li>GPT-6.2 Sol</li></ul>
+        </li>
+        <li class="way">
+          <h3 class="h3">Claude API key</h3>
+          <p class="text">Anthropic's models, billed to your key.</p>
+          <ul class="chips" aria-label="Models"><li>Opus 5.5</li><li>Sonnet 5.5</li></ul>
+        </li>
+        <li class="way">
+          <h3 class="h3">OpenAI API key</h3>
+          <p class="text">OpenAI's models, billed to your key.</p>
+          <ul class="chips" aria-label="Models"><li>GPT-6.2 Astra</li><li>GPT-6.2 Sol</li></ul>
+        </li>
+        <li class="way">
+          <h3 class="h3">Gemini API key</h3>
+          <p class="text">Free Google AI Studio keys work with Hydrogen.</p>
+          <ul class="chips" aria-label="Models"><li>Gemini 4 Carbon</li><li>Gemini 4 Neon</li><li>Gemini 4 Hydrogen</li></ul>
+        </li>
+      </ul>
+      <p class="footnote">Claude and Gemini subscriptions can't be used. Anthropic and Google don't allow third-party apps to.</p>
+    </div>
+  </section>
+
+  <section class="section" id="setup" aria-labelledby="setup-title">
+    <div class="wrap">
+      <header class="head">
+        <p class="eyebrow">Set up</p>
+        <h2 id="setup-title" class="h2">One command. Done.</h2>
+        <p class="lead">Install GeoGebra Classic 6 first. Then paste one line.</p>
+      </header>
+      <div class="seg-row">
         <div class="seg" role="tablist" aria-label="Operating system">
           <button role="tab" id="t-mac" aria-controls="p-mac" aria-selected="true">macOS</button>
           <button role="tab" id="t-win" aria-controls="p-win" aria-selected="false" tabindex="-1">Windows</button>
         </div>
       </div>
-      <div class="card" id="p-mac" role="tabpanel" aria-labelledby="t-mac">
+      <div class="setup-card" id="p-mac" role="tabpanel" aria-labelledby="t-mac" tabindex="0">
         <p class="label">Paste in Terminal</p>
-        <div class="cmd"><code>curl -fsSL https://gs.lou15.com | bash</code><button class="copy" type="button">Copy</button></div>
+        <div class="cmd"><code>curl -fsSL https://gs.lou15.com | bash</code><button class="copy" type="button" aria-label="Copy the macOS command">Copy</button></div>
         <ol class="steps">
           <li>Get <a href="https://apps.apple.com/app/geogebra-classic-6/id1182481622">GeoGebra Classic 6</a> from the App Store. <span class="sub">Skip this if you have it.</span></li>
           <li>Open Terminal, paste the command and press Return. <span class="sub">It asks for your Mac password once.</span></li>
-          <li>In GeoGebra, press <kbd>⌘</kbd> <kbd>,</kbd> and continue with ChatGPT, or paste a Claude, OpenAI or Gemini API key.</li>
+          <li>In GeoGebra, press <kbd>&#8984;</kbd> <kbd>,</kbd> and continue with ChatGPT or paste an API key.</li>
         </ol>
-        <p class="aside">To remove GeoSmart: <code>curl -fsSL https://gs.lou15.com/uninstall | bash</code><br>Or download <a href="https://github.com/Louistuis/geosmart/releases/latest/download/GeoSmart-macOS.zip">GeoSmart-macOS.zip</a> and open Install GeoSmart.command.</p>
+        <p class="aside">To remove it: <code>curl -fsSL https://gs.lou15.com/uninstall | bash</code><br>Or download <a href="https://github.com/Louistuis/geosmart/releases/latest/download/GeoSmart-macOS.zip">GeoSmart-macOS.zip</a> and open Install GeoSmart.command.</p>
       </div>
-      <div class="card" id="p-win" role="tabpanel" aria-labelledby="t-win" hidden>
+      <div class="setup-card" id="p-win" role="tabpanel" aria-labelledby="t-win" tabindex="0" hidden>
         <p class="label">Paste in PowerShell</p>
-        <div class="cmd"><code>irm https://gs.lou15.com | iex</code><button class="copy" type="button">Copy</button></div>
+        <div class="cmd"><code>irm https://gs.lou15.com | iex</code><button class="copy" type="button" aria-label="Copy the Windows command">Copy</button></div>
         <ol class="steps">
           <li>Get <a href="https://www.geogebra.org/download?lang=en">GeoGebra Classic 6</a> from geogebra.org. <span class="sub">The Microsoft Store version cannot be changed.</span></li>
           <li>Open PowerShell from the Start menu, paste the command and press Enter. <span class="sub">No administrator rights needed.</span></li>
-          <li>In GeoGebra, press <kbd>Ctrl</kbd> <kbd>,</kbd> and continue with ChatGPT, or paste a Claude, OpenAI or Gemini API key.</li>
+          <li>In GeoGebra, press <kbd>Ctrl</kbd> <kbd>,</kbd> and continue with ChatGPT or paste an API key.</li>
         </ol>
-        <p class="aside">To remove GeoSmart: <code>irm https://gs.lou15.com/uninstall | iex</code><br>Or download <a href="https://github.com/Louistuis/geosmart/releases/latest/download/GeoSmart-Windows.zip">GeoSmart-Windows.zip</a> and open Install GeoSmart.cmd.</p>
+        <p class="aside">To remove it: <code>irm https://gs.lou15.com/uninstall | iex</code><br>Or download <a href="https://github.com/Louistuis/geosmart/releases/latest/download/GeoSmart-Windows.zip">GeoSmart-Windows.zip</a> and open Install GeoSmart.cmd.</p>
       </div>
       <p class="small">Read the scripts first: <a href="/install.sh">install.sh</a> and <a href="/install.ps1">install.ps1</a>. Run the command again after GeoGebra updates.</p>
+      <p class="sr" id="copy-status" role="status" aria-live="polite"></p>
     </div>
   </section>
 
-  <section class="lss-section" id="in-practice" aria-labelledby="practice-title">
-    <div class="lss-wrap">
-      <header class="lsb-head">
-        <p class="lss-meta">In practice</p>
-        <h2 id="practice-title" class="lss-h2">It works on your construction.</h2>
-        <p class="lss-lead">The AI uses GeoGebra's own commands, API and CAS, then looks at the drawing to check its work. Every step is listed, and one click undoes them all.</p>
-      </header>
-      <figure class="lsb-shot" style="margin:0"><img src="/panel.webp" width="2000" height="1122" loading="lazy" alt="GeoGebra with the AI panel open on the right. Claude solved f'(x)=0 with the CAS, marked the maximum in red and the minimum in blue, and explained the shape of x cubed minus 3x."></figure>
-      <p class="lsb-cap" style="margin:16px 0 0;text-align:center;color:var(--ls-muted);font-size:14px">Analyse f: the turning points come from the CAS, the marks are ordinary GeoGebra objects.</p>
-    </div>
-  </section>
-
-  <section class="lss-section" id="features" aria-labelledby="features-title" style="padding-top:0">
-    <div class="lss-wrap">
-      <header class="lsb-head">
-        <p class="lss-meta">Features</p>
-        <h2 id="features-title" class="lss-h2">More capable than ever.</h2>
-      </header>
-      <ul class="lsb-cols">
-        <li><h3 class="lss-h3">Right-click anything</h3><p class="lss-text">Explain, analyse or ask about any object, in the Graphics or the Algebra view. Right-click empty space to draw something new there.</p></li>
-        <li><h3 class="lss-h3">Full control</h3><p class="lss-text">Commands, the CAS, every API method and GeoGebra's own XML. Views, sliders, animation, scripts, 3D and the spreadsheet.</p></li>
-        <li><h3 class="lss-h3">Rich answers</h3><p class="lss-text">Tables, real maths with LaTeX and command blocks you can run. Right-click a message to copy it or edit your question.</p></li>
-        <li><h3 class="lss-h3">Your AI, your plan</h3><p class="lss-text">Continue with ChatGPT to use your plan, or bring a Claude, OpenAI or Gemini key. Top models, effort from low to max.</p></li>
-        <li><h3 class="lss-h3">Undo in one step</h3><p class="lss-text">Everything the AI changed in a reply is reverted with a single Undo.</p></li>
-        <li><h3 class="lss-h3">Private by design</h3><p class="lss-text">Keys and sign-ins stay encrypted on your computer and go only to the provider you pick. No GeoSmart server.</p></li>
-      </ul>
-    </div>
-  </section>
-
-  <section class="lsb-faq lss-section" id="faq" aria-labelledby="faq-title">
-    <div class="lss-wrap">
-      <div class="lsb-split">
-        <header class="lsb-head">
-          <p class="lss-meta">Questions</p>
-          <h2 id="faq-title" class="lss-h2">Good to know.</h2>
+  <section class="section band faq" id="faq" aria-labelledby="faq-title">
+    <div class="wrap">
+      <div class="split">
+        <header class="head">
+          <p class="eyebrow">Questions</p>
+          <h2 id="faq-title" class="h2">Good to know.</h2>
         </header>
-        <div class="lsb-qs">
-          <details><summary><h3 class="lsb-q">What does the setup change?</h3><span class="lsb-plus" aria-hidden="true"></span></summary><p class="lss-text">It saves GeoGebra's original <code>main.js</code>, <code>preload.js</code> and pages next to them, adds a few hooks that load GeoSmart, and on macOS re-signs the app ad hoc, which also takes it out of the App Store sandbox. Uninstalling puts the originals back.</p></details>
-          <details><summary><h3 class="lsb-q">How do I remove it?</h3><span class="lsb-plus" aria-hidden="true"></span></summary><p class="lss-text">Run the same command with /uninstall: <code>curl -fsSL https://gs.lou15.com/uninstall | bash</code> on Mac, <code>irm https://gs.lou15.com/uninstall | iex</code> on Windows.</p></details>
-          <details><summary><h3 class="lsb-q">Where do my requests go?</h3><span class="lsb-plus" aria-hidden="true"></span></summary><p class="lss-text">Straight from your computer to the provider you pick: Anthropic, OpenAI or Google. With ChatGPT it counts toward your plan; with a key you pay the provider for what you use. There is no GeoSmart server.</p></details>
-          <details><summary><h3 class="lsb-q">Does it survive GeoGebra updates?</h3><span class="lsb-plus" aria-hidden="true"></span></summary><p class="lss-text">No. Updates replace the patched files, so run the command again after GeoGebra updates.</p></details>
-          <details><summary><h3 class="lsb-q">Is the source available?</h3><span class="lsb-plus" aria-hidden="true"></span></summary><p class="lss-text">Yes, under the MIT license on <a href="https://github.com/Louistuis/geosmart">GitHub</a>. It contains no GeoGebra code.</p></details>
+        <div class="qs">
+          <details><summary><h3 class="q">What does the setup change?</h3><span class="plus" aria-hidden="true"></span></summary><p class="text">It keeps GeoGebra's original <code>main.js</code>, <code>preload.js</code> and pages next to them and adds a few hooks that load GeoSmart. On macOS it re-signs the app ad hoc, which also takes it out of the App Store sandbox. Uninstalling puts the originals back.</p></details>
+          <details><summary><h3 class="q">How do I remove it?</h3><span class="plus" aria-hidden="true"></span></summary><p class="text">Run the same command with /uninstall: <code>curl -fsSL https://gs.lou15.com/uninstall | bash</code> on a Mac, <code>irm https://gs.lou15.com/uninstall | iex</code> on Windows.</p></details>
+          <details><summary><h3 class="q">Where do my requests go?</h3><span class="plus" aria-hidden="true"></span></summary><p class="text">Straight from your computer to the provider you pick: Anthropic, OpenAI or Google. There is no GeoSmart server.</p></details>
+          <details><summary><h3 class="q">Can I use my Claude or Gemini subscription?</h3><span class="plus" aria-hidden="true"></span></summary><p class="text">No. Anthropic and Google don't allow third-party apps to use them. Use an API key instead. Free Google AI Studio keys work with Gemini 4 Hydrogen.</p></details>
+          <details><summary><h3 class="q">Does it survive GeoGebra updates?</h3><span class="plus" aria-hidden="true"></span></summary><p class="text">No. Updates replace the patched files, so run the command again after GeoGebra updates.</p></details>
+          <details><summary><h3 class="q">Is the source available?</h3><span class="plus" aria-hidden="true"></span></summary><p class="text">Yes, under the MIT license on <a href="https://github.com/Louistuis/geosmart">GitHub</a>. It contains no GeoGebra code.</p></details>
         </div>
       </div>
     </div>
   </section>
 
-  <section class="lss-section" id="start" aria-labelledby="start-title">
-    <div class="lss-wrap">
-      <div class="lsb-panel">
-        <h2 id="start-title" class="lss-h2">Ready when you are.</h2>
-        <p class="lss-lead">Free and open source. Use your ChatGPT plan or your own API key.</p>
-        <div class="lsb-actions">
-          <a class="lss-btn" href="#setup">Set up</a>
-          <a class="lss-quiet" href="https://github.com/Louistuis/geosmart">View on GitHub</a>
-        </div>
+  <section class="section" id="start" aria-labelledby="start-title">
+    <div class="wrap closing">
+      <h2 id="start-title" class="h2">Ready when you are.</h2>
+      <p class="lead">Free and MIT licensed. Your ChatGPT plan or your own key.</p>
+      <div class="actions">
+        <a class="btn" href="#setup">Set up</a>
+        <a class="more" href="https://github.com/Louistuis/geosmart">View on GitHub</a>
       </div>
     </div>
   </section>
 </main>
 
-<footer class="lsb-footer">
-  <div class="lss-wrap">
-    <div class="lsb-row">
-      <a class="lsb-brand" href="/"><img src="/icon.svg" alt="">GeoSmart</a>
+<footer class="footer">
+  <div class="wrap">
+    <div class="row">
+      <a class="brand" href="/"><img src="/icon.svg" width="24" height="24" alt="">GeoSmart</a>
       <nav aria-label="Footer">
         <ul>
           <li><a href="#setup">Set up</a></li>
           <li><a href="#features">Features</a></li>
+          <li><a href="#models">Models</a></li>
           <li><a href="#faq">Questions</a></li>
           <li><a href="https://github.com/Louistuis/geosmart">GitHub</a></li>
         </ul>
       </nav>
     </div>
-    <div class="lsb-legal">
-      <p>GeoSmart is unofficial and not affiliated with or endorsed by GeoGebra GmbH. GeoGebra® is a registered trademark of GeoGebra GmbH. GeoSmart contains no GeoGebra code; it changes your own installed copy, and GeoGebra's <a href="https://www.geogebra.org/license">license</a> still applies to it. Claude is made by Anthropic, ChatGPT by OpenAI and Gemini by Google; GeoSmart is not affiliated with them.</p>
-      <p>MIT licensed. Made by <a href="https://lou15.com">Louis Nordbø</a>.</p>
+    <div class="legal">
+      <p>GeoSmart is unofficial and not affiliated with or endorsed by GeoGebra GmbH. GeoGebra&reg; is a registered trademark of GeoGebra GmbH. GeoSmart contains no GeoGebra code; it changes your own installed copy, and GeoGebra's <a href="https://www.geogebra.org/license">license</a> still applies to it. Claude is made by Anthropic, ChatGPT by OpenAI and Gemini by Google; GeoSmart is not affiliated with them.</p>
+      <p>MIT licensed. Made by <a href="https://lou15.com">Louis Nordb&oslash;</a>.</p>
     </div>
   </div>
 </footer>
 
 <script>
 (() => {
-  const tabs = [...document.querySelectorAll('.seg button')];
-  const show = (t) => tabs.forEach((x) => {
-    const on = x === t;
-    x.setAttribute('aria-selected', on);
-    x.tabIndex = on ? 0 : -1;
-    document.getElementById(x.getAttribute('aria-controls')).hidden = !on;
-  });
+  const tabs = [...document.querySelectorAll('.seg [role="tab"]')];
+  const show = (t, focus) => {
+    tabs.forEach((x) => {
+      const on = x === t;
+      x.setAttribute('aria-selected', String(on));
+      x.tabIndex = on ? 0 : -1;
+      document.getElementById(x.getAttribute('aria-controls')).hidden = !on;
+    });
+    if (focus) t.focus();
+  };
   tabs.forEach((t, i) => {
     t.addEventListener('click', () => show(t));
     t.addEventListener('keydown', (e) => {
-      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-      const n = tabs[(i + 1) % tabs.length];
-      show(n); n.focus();
+      const k = e.key;
+      let n = null;
+      if (k === 'ArrowRight') n = tabs[(i + 1) % tabs.length];
+      else if (k === 'ArrowLeft') n = tabs[(i - 1 + tabs.length) % tabs.length];
+      else if (k === 'Home') n = tabs[0];
+      else if (k === 'End') n = tabs[tabs.length - 1];
+      if (n) { e.preventDefault(); show(n, true); }
     });
   });
-  if (/Win/i.test((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent)) show(tabs[1]);
+  const plat = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent;
+  if (/Win/i.test(plat)) show(tabs[1]);
+
+  const status = document.getElementById('copy-status');
   document.querySelectorAll('.copy').forEach((b) => b.addEventListener('click', async () => {
     const code = b.parentElement.querySelector('code');
-    try { await navigator.clipboard.writeText(code.textContent); }
+    const text = code.textContent;
+    let ok = true;
+    try { await navigator.clipboard.writeText(text); }
     catch (e) {
       const r = document.createRange(); r.selectNodeContents(code);
-      const s = getSelection(); s.removeAllRanges(); s.addRange(r); document.execCommand('copy');
+      const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+      try { ok = document.execCommand('copy'); } catch (e2) { ok = false; }
     }
-    b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy'; }, 1600);
+    b.textContent = ok ? 'Copied' : 'Press ⌘C';
+    status.textContent = ok ? 'Command copied.' : 'Command selected. Copy it with your keyboard.';
+    clearTimeout(b._t); b._t = setTimeout(() => { b.textContent = 'Copy'; status.textContent = ''; }, 1800);
   }));
 })();
 </script>

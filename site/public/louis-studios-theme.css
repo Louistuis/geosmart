@@ -1,47 +1,42 @@
-/* Louis Studios design direction (v2) dir_MHrG5Mz_tdil: calm + technical, light. Light theme only on this site. */
+/* Louis Studios design direction dir_fA9ym30-cArN: calm + corporate, light, with a dark set that follows the system.
+   Fonts: Apple system stack, Segoe UI on Windows. Flat: no gradients, no glow, no shadows. */
 :root {
-  --ls-bg: #f7f7f9;
+  --ls-bg: #f8f8fa;
   --ls-surface: #fdfdfe;
-  --ls-raised: #f1f0f3;
-  --ls-line: #dfdfe4;
-  --ls-ink: #1a1825;
-  --ls-muted: #5f5d6b;
+  --ls-raised: #f1f1f4;
+  --ls-line: #e0dfe5;
+  --ls-ink: #1c1a28;
+  --ls-muted: #5e5d6c;
   --ls-accent: #6557d2;
-  --ls-accent-2: #5145a8;
-  --ls-accent-3: #f3f0ff;
+  --ls-accent-ink: #5547c4;
   --ls-on-accent: #fafafc;
-  color-scheme: light;
-  --ls-font-display: "SF Pro Display", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Helvetica Neue", sans-serif;
-  --ls-font-text: "SF Pro Text", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Helvetica Neue", sans-serif;
-  --ls-font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  color-scheme: light dark;
+  --ls-font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, "Segoe UI", "Helvetica Neue", sans-serif;
+  --ls-font-text: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", "Helvetica Neue", sans-serif;
+  --ls-font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --ls-display-weight: 600;
-  --ls-display-tracking: -0.04em;
-  --ls-text-xs: 12px;
-  --ls-text-sm: 14px;
-  --ls-text-base: 17px;
-  --ls-text-lg: 24px;
-  --ls-heading-sm: 35px;
-  --ls-heading-md: clamp(35px, 3.47vw, 50px);
-  --ls-heading-lg: clamp(44px, 5.9vw, 85px);
-  --ls-leading-tight: 1.06;
-  --ls-leading-body: 1.65;
-  --ls-gutter: 32px;
-  --ls-section: clamp(84px, 10.56vw, 152px);
-  --ls-max-width: 1150px;
-  --ls-radius: 12px;
-  --ls-radius-sm: 6px;
-  --ls-radius-lg: 19px;
-  --ls-radius-control: 8px;
+  --ls-display-tracking: -0.025em;
+  --ls-text-weight: 400;
+  --ls-radius: 18px;
+  --ls-radius-sm: 9px;
+  --ls-radius-lg: 29px;
   --ls-ease: cubic-bezier(.22, 1, .36, 1);
-  --ls-duration: 600ms;
-  --ls-duration-fast: 270ms;
-  --ls-stagger: 72ms;
+  --ls-duration: 550ms;
+  --ls-duration-fast: 248ms;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ls-bg: #100f15;
+    --ls-surface: #18171f;
+    --ls-raised: #212029;
+    --ls-line: #31303a;
+    --ls-ink: #ebeaf0;
+    --ls-muted: #a7a6b2;
+    --ls-accent: #6557d2;
+    --ls-accent-ink: #aaa1f2;
+    --ls-on-accent: #fafafc;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  :root { --ls-duration: 1ms; --ls-duration-fast: 1ms; --ls-stagger: 0ms; }
+  :root { --ls-duration: 1ms; --ls-duration-fast: 1ms; }
 }
-html { background-color: var(--ls-surface); color: var(--ls-ink); }
-body { margin: 0; font-family: var(--ls-font-text); font-size: var(--ls-text-base); line-height: var(--ls-leading-body); -webkit-font-smoothing: antialiased; }
-:where(h1, h2, h3) { font-family: var(--ls-font-display); font-weight: var(--ls-display-weight); letter-spacing: var(--ls-display-tracking); line-height: var(--ls-leading-tight); }
-::selection { background: var(--ls-accent); color: var(--ls-on-accent); }
-:focus-visible { outline: 2px solid var(--ls-accent); outline-offset: 2px; }

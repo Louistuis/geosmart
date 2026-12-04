@@ -69,6 +69,8 @@ html body .gwt-PopupPanel .listMenuItem.gs-item:focus-visible { background-color
 .gs-panel *, .gs-sheet *, .gs-quick *, .gs-pop *, .gs-ctx * { box-sizing: border-box; }
 .gs-panel button, .gs-sheet button, .gs-quick button, .gs-pop button, .gs-ctx button { font-family: inherit; }
 .gs-panel :focus-visible, .gs-sheet :focus-visible, .gs-quick :focus-visible, .gs-pop :focus-visible { outline: 2px solid var(--gs-accent); outline-offset: 1px; }
+/* Text fields show focus on their wrapper (.gs-input-row, .gs-edit), not a second outline. */
+:is(.gs-panel, .gs-sheet, .gs-quick, .gs-pop) :is(textarea, input[type=text], input[type=password], input:not([type])):focus-visible { outline: none; }
 .gs-panel ::selection, .gs-sheet ::selection { background: var(--gs-accent); color: var(--gs-on-accent); }
 kbd.gs-kbd { font: 500 11px/1 var(--gs-font); color: var(--gs-ink-2); background: var(--gs-surface-3); border: 1px solid var(--gs-line); border-bottom-width: 2px; border-radius: 4px; padding: 2px 5px; }
 
