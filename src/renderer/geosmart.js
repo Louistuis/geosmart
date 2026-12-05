@@ -363,6 +363,11 @@
         } catch (e) {
             parts.push('(Could not read the construction: ' + e.message + ')');
         }
+        // What the user did by hand: selection, changes since the AI's last turn, last actions, active tool.
+        try {
+            const ux = window.GeoSmartExt && typeof window.GeoSmartExt.context === 'function' && window.GeoSmartExt.context();
+            if (ux) parts.push(String(ux));
+        } catch (e) { /* the extension layer is optional */ }
         return parts.join('\n');
     }
 

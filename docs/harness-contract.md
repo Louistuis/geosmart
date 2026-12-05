@@ -91,6 +91,7 @@ One hidden test app at a time on this machine. Take the lock, build, run, kill, 
 - GeoGebra's messages follow its UI language (Louis: nb) with localized command names in the syntax help, while `evalCommand` only takes English names (`Midtpunkt(A, B)` is "Unknown command" even in nb). `cleanErr()` translates messages back with the language tables GeoGebra loaded in the page (`window.__GGB__keysVar[lang]`: `menu` Error.* phrases, `command` names). Object types, `getCommandString(n, false)`, booleans and CAS output are English in nb too.
 - `window.GeoSmartExt.context()` returns one short paragraph, or '' when there is nothing to say: what the user has selected, what they added, deleted or changed since the AI's last turn, their last few actions ("moved U to (3.5, 3) (4 s ago)") and the active tool. It is synchronous and cheap. PANEL or CORE should append it to the turn context (for example in the panel's `buildContext`). Turn start and end are detected from `runTool('__begin')` and `runTool('__end')`.
 - Regression check: with the hidden app on port P, `node tools/cdp.mjs P @tools/ext-check.js`, repeated until it prints the table (it replaces the construction). `localStorage.gsxLast` names the check that ran last if the page hangs. Run it with `LANG=nb_NO.UTF-8` too.
+
 ## Panel notes
 
 What `src/renderer/geosmart.js` does with the events and bridge above (PANEL lane, GeoSmart 3):
@@ -108,6 +109,7 @@ What `src/renderer/geosmart.js` does with the events and bridge above (PANEL lan
 - `geosmartHost.capabilities()` feeds the "What can it do?" view; without it the panel shows a built-in list. Its `version` is shown as "GeoSmart <version>" there and in AI Settings.
 - The palette (Cmd/Ctrl+K) and AI Settings centre on the GeoGebra area beside the docked panel (CSS variable `--gs-docked-w`).
 - The panel roots carry `lang` (`en` or `nb`), so screen readers pick the right voice; the language comes from GeoGebra's `?lang=`.
+- `buildContext()` (the `<context>` block of each turn) ends with `GeoSmartExt.context()` when the extension gives one: selection, what the user changed since the AI's last turn, their last actions and the active tool.
 - `window.GeoSmart.newChat()` does what the New chat button does: it stops any run (`geosmartHost.newChat`), clears the thread and resets the panel's state. It resolves when done. For the eval runner.
 - Unknown event types are ignored.
 - Test hooks (`GeoSmart._test`): `fakeRun(question)` starts a fake run and `emit(ev)` feeds one event into it (the `runId` is filled in); `answers` lists every answer sent; `settingsLog` every `settingsOpen` call; set `externalLog` to `[]` and link clicks are recorded there instead of opening the browser; `refresh()` re-reads settings; `scrollState()` shows whether the thread follows new content; `busy()`, `showCaps(caps)`, `setPanelWidth(px)` and `setLang('en' | 'nb')`.
