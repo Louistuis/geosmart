@@ -15,7 +15,9 @@ async function httpError(res) {
     try { text = await res.text(); } catch (e) { /* ignore */ }
     let msg = text;
     try { const j = JSON.parse(text); msg = (j.error && (j.error.message || j.error.status)) || j.message || text; } catch (e) { /* not JSON */ }
-    return new ProviderError(res.status, String(msg || res.statusText).slice(0, 400), text);
+    const err = new ProviderError(res.status, String(msg || res.statusText).slice(0, 400), text);
+    err.headers = res.headers; // Retry-After for retry.js
+    return err;
 }
 // Yields { event, data } for each server-sent event.
 async function* sseEvents(res) {

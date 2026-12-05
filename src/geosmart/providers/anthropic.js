@@ -8,9 +8,11 @@ const MODELS = {
 };
 
 function sdk() { return require(path.join(__dirname, '..', 'vendor', 'node_modules', '@anthropic-ai', 'sdk')).default; }
-function client(key) {
+// Model steps retry in main (retry.js, with a notice to the user); the
+// key test keeps the SDK's own quiet retries.
+function client(key, maxRetries) {
     const Anthropic = sdk();
-    const opts = { apiKey: key, maxRetries: 2 };
+    const opts = { apiKey: key, maxRetries: maxRetries == null ? 2 : maxRetries };
     if (process.env.GEOSMART_BASE_URL) opts.baseURL = process.env.GEOSMART_BASE_URL;
     return new Anthropic(opts);
 }
@@ -34,7 +36,7 @@ module.exports = {
     },
 
     async step({ key, settings, tools, system, hist, signal, emit, usage }) {
-        const c = client(key);
+        const c = client(key, 0);
         const defs = tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.input_schema }));
         defs[defs.length - 1] = Object.assign({}, defs[defs.length - 1], { cache_control: { type: 'ephemeral' } });
         const stream = c.beta.messages.stream({

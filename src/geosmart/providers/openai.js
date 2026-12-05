@@ -98,7 +98,13 @@ function make({ id, name, plan, getToken }) {
                 failed = j.error || j;
             }
         }
-        if (failed) { const err = new ProviderError(400, failed.message || 'failed', JSON.stringify(failed)); err.code = failed.code || ''; throw err; }
+        if (failed) {
+            // Errors inside the stream carry a code, not an HTTP status; map the
+            // passing ones so retry.js retries them.
+            const code = String(failed.code || failed.type || '');
+            const status = /rate_limit/.test(code) ? 429 : /server_error|overloaded|internal|timeout/.test(code) ? 500 : 400;
+            const err = new ProviderError(status, failed.message || 'failed', JSON.stringify(failed)); err.code = code; throw err;
+        }
         if (!final) throw new ProviderError(502, 'The stream ended early.');
         const u = final.usage || {};
         const cached = (u.input_tokens_details && u.input_tokens_details.cached_tokens) || 0;
