@@ -90,13 +90,21 @@
 
     // Registers a tool with the shared guards: applet ready, error dialogs off,
     // friendly errors, summary under 80 characters, output under OUT_MAX.
+    // Core runs read calls of one step in parallel. Tools that pause (lazy
+    // module loading, CAS warm-up) would then interleave and one scratch() could
+    // delete the other's helpers, so tool bodies run one at a time. Tools in
+    // OWN_LOCK take the lock themselves around their GeoGebra work (wait_for_user
+    // must not hold it while it waits for the user).
+    let chain = Promise.resolve();
+    const exclusive = (fn) => { const p = chain.then(fn, fn); chain = p.then(() => {}, () => {}); return p; };
+    const OWN_LOCK = new Set(['wait_for_user']);
     function def(name, fn) {
         T[name] = async (input) => {
             if (!ready()) return bad('GeoGebra is still loading. Try again in a moment.');
             input = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
             try {
                 try { api().setErrorDialogsActive(false); } catch (e) { /* ignore */ }
-                const r = await fn(input);
+                const r = OWN_LOCK.has(name) ? await fn(input) : await exclusive(() => fn(input));
                 if (r && typeof r.summary === 'string') r.summary = short(r.summary, 79);
                 if (r && r.ok && r.result !== undefined && typeof r.result !== 'string') {
                     const s = JSON.stringify(r.result);
@@ -160,21 +168,24 @@
     let tmpSeq = 0;
     const tmp = () => { let n; do { n = 'gsxq' + (++tmpSeq); } while (exists(n)); return n; };
 
-    // Scratch work: everything created inside fn is deleted afterwards, numbers
-    // print with 13 significant figures meanwhile, and nothing is repainted.
+    // Scratch work: everything created inside fn is deleted afterwards and
+    // nothing is repainted meanwhile.
+    // Never call setRounding here (or anywhere in a tool): every call recomputes
+    // the whole construction (update scripts run, random numbers change) and,
+    // once the CAS or prover has been used, each call costs about five times
+    // the last (130 ms, 540 ms, 2.8 s ...) until the page freezes at 100% CPU.
+    // That was the wave-1 freeze of export_view and highlight. Full precision
+    // comes from getValue, coordinates, getListValue and fullValue() instead.
     async function scratch(fn) {
         const g = api();
         const before = new Set(g.getAllObjectNames());
-        const rounding = safe(() => g.getRounding(), null);
         aiDepth++; quiet++;
         safe(() => g.setRepaintingActive(false));
         try {
-            safe(() => g.setRounding('13s'));
             return await fn(before);
         } finally {
             const now = safe(() => g.getAllObjectNames(), []);
             for (let i = now.length - 1; i >= 0; i--) if (!before.has(now[i])) safe(() => { if (g.exists(now[i])) g.deleteObject(now[i]); });
-            if (rounding != null) safe(() => g.setRounding(rounding));
             safe(() => g.setRepaintingActive(true));
             quiet--; aiDepth--; aiUntil = Date.now() + 80;
         }
@@ -190,11 +201,38 @@
         }
         return r;
     }
-    function readObject(name, maxLen) {
+    // Decimal numbers inside a value text, to 13 significant figures (never in e-notation).
+    const fmtNum = (v) => {
+        let t = String(+(+v).toPrecision(13));
+        if (/e/i.test(t)) { const [m, k] = t.toLowerCase().split('e'); t = `${m}*10^(${+k})`; }
+        return t;
+    };
+    const roundNums = (s) => String(s).replace(/\d+\.\d+(?:E[-+]?\d+)?/g, (m) => fmtNum(m));
+    // Value text of an object at full precision. getValueString uses the user's
+    // rounding (2 decimals by default); an independent copy's XML keeps every
+    // digit. Call inside scratch (it adds and removes one helper object).
+    async function fullValue(name, maxLen) {
+        const g = api();
+        const shown = tidy(safe(() => g.getValueString(name), ''));
+        if (!/\d[.,]\d/.test(shown) || shown.length > 20000) return cut(shown, maxLen || 1200);
+        const C = tmp();
+        const r = await run(`${C}=CopyFreeObject(${name})`);
+        if (!r.labels.length || !exists(C)) return cut(shown, maxLen || 1200);
+        const xml = safe(() => g.getXML(C), '');
+        safe(() => g.deleteObject(C));
+        let body = null, m;
+        if ((m = /<expression label="[^"]*" exp="([^"]*)"/.exec(xml))) body = unxml(m[1]).replace(new RegExp('^\\s*' + C + '(\\([^)]*\\))?\\s*(:|=)\\s*'), '');
+        else if ((m = /<value val="([^"]*)"/.exec(xml))) body = m[1];
+        if (body == null || !body.trim()) return cut(shown, maxLen || 1200);
+        const head = /^[^=(]*(\([^)]*\))?\s*[:=]\s*/.exec(shown);
+        return cut((head && shown.startsWith(name) ? head[0] : '') + roundNums(body), maxLen || 1200);
+    }
+    // A scratch result for the model: value text (full precision) plus plain numbers where they exist.
+    async function readObject(name, maxLen) {
         const g = api();
         const type = safe(() => g.getObjectType(name), '');
-        const o = { name, type, value: cut(tidy(safe(() => g.getValueString(name), '')), maxLen || 1200) };
-        if (type === 'numeric' || type === 'angle') o.number = num(safe(() => g.getValue(name)));
+        const o = { name, type, value: /^(numeric|angle|boolean|text)$/.test(type) ? cut(tidy(safe(() => g.getValueString(name), '')), maxLen || 1200) : await fullValue(name, maxLen) };
+        if (type === 'numeric' || type === 'angle') { o.number = num(safe(() => g.getValue(name))); if (o.number != null) { const deg = type === 'angle' && /°/.test(o.value); o.value = o.value.replace(/^([^=]*=\s*)?[\s\S]*$/, (all, h) => (h || '') + (deg ? fmtNum(o.number * 180 / Math.PI) + '°' : fmtNum(o.number))); } }
         if (type === 'boolean') o.bool = safe(() => g.isDefined(name), false) ? safe(() => g.getValue(name), 0) === 1 : null;
         if (/^point/.test(type)) { o.x = num(g.getXcoord(name)); o.y = num(g.getYcoord(name)); if (type === 'point3d') o.z = num(g.getZcoord(name)); }
         if (!safe(() => g.isDefined(name), true)) o.undefined = true;
@@ -573,7 +611,8 @@
             const r = await run(ex);
             if (!r.labels.length) { entry.ok = false; entry.error = hint(r.error, ex); results.push(entry); continue; }
             entry.ok = true; okCount++;
-            const vals = r.labels.slice(0, 12).map((n) => readObject(n, per));
+            const vals = [];
+            for (const n of r.labels.slice(0, 12)) vals.push(await readObject(n, per));
             if (r.labels.length === 1) { const v = vals[0]; if (!target) delete v.name; Object.assign(entry, v); } else { entry.values = vals; if (r.labels.length > 12) entry.more = r.labels.length - 12; }
             results.push(entry);
         }
@@ -726,7 +765,7 @@
         if (!(b > a)) fail('"xmax" must be greater than "xmin".');
         const g = api();
         const { F, body } = await scratchFunction(spec, 'x');
-        const out = { function: tidy(safe(() => g.getValueString(F), spec)).replace(F, 'f'), interval: [a, b] };
+        const out = { function: (await fullValue(F, 600) || spec).replace(F, 'f'), interval: [a, b] };
         const pts = async (cmds) => {
             for (const c of cmds) {
                 const L = tmp();
@@ -748,8 +787,8 @@
         const D1 = tmp(), D2 = tmp();
         const d1 = await run(`${D1}(x)=Derivative(${F})`);
         const d2 = d1.labels.length ? await run(`${D2}(x)=Derivative(${F},2)`) : { labels: [] };
-        if (d1.labels.length) out.derivative = cut(tidy(g.getValueString(D1)).replace(/^[^=]*=\s*/, ''), 400);
-        if (d2.labels.length) out.second_derivative = cut(tidy(g.getValueString(D2)).replace(/^[^=]*=\s*/, ''), 400);
+        if (d1.labels.length) out.derivative = (await fullValue(D1, 600)).replace(/^[^=]*=\s*/, '');
+        if (d2.labels.length) out.second_derivative = (await fullValue(D2, 600)).replace(/^[^=]*=\s*/, '');
         // roots
         const inI = (q) => q.pts.every((p) => p[0] >= a - 1e-9 && p[0] <= b + 1e-9);
         // Root/Extremum with one argument only suit polynomials; with an interval given, trust only answers inside it.
@@ -774,7 +813,7 @@
         // asymptotes, intercept, limits, integral, range
         const AS = tmp();
         const as = await run(`${AS}={Asymptote(${F})}`);
-        if (as.labels.length) { const s = tidy(g.getValueString(AS)).replace(/^[^=]*=\s*/, ''); if (s && s !== '{}' && s !== '{{}}') out.asymptotes = cut(s, 300); }
+        if (as.labels.length) { const s = (await fullValue(AS, 400)).replace(/^[^=]*=\s*/, ''); if (s && s !== '{}' && s !== '{{}}') out.asymptotes = s; }
         const y0 = (await valueAt(F, [0]))[0];
         out.y_intercept = num(y0);
         const casBody = exists(spec.trim()) ? `${spec.trim()}(x)` : body;
@@ -885,7 +924,7 @@
             const r = await run(`${F}=${MODELS[m](P)}`);
             const e = { model: m };
             if (!r.labels.length || !safe(() => g.isDefined(F), false)) { e.error = r.labels.length ? 'undefined for this data (for example log or pow need positive values)' : hint(r.error); out.fits.push(e); continue; }
-            e.formula = cut(tidy(g.getValueString(F)).replace(/^[^=]*=\s*/, 'y = '), 300);
+            e.formula = (await fullValue(F, 400)).replace(/^[^=]*=\s*/, 'y = ');
             e.command = MODELS[m]('<list>');
             const R2 = tmp(), SE = tmp();
             const a = await run(`${R2}=RSquare(${P},${F})`), b = await run(`${SE}=SumSquaredErrors(${P},${F})`);
@@ -1130,26 +1169,86 @@
         await sel(view);
         try { return await fn(); } finally { await sel(lastView); }
     }
-    // Points on an object in world coordinates, for regions and highlights. Call inside scratch.
-    async function samplePath(name, n) {
-        const g = api();
-        const type = safe(() => g.getObjectType(name), '');
-        if (type === 'point') return { type, kind: 'point', pts: [[g.getXcoord(name), g.getYcoord(name)]] };
-        if (/3d|plane|sphere|quadric|surface|net|polyhedron|pyramid|prism|cone|cylinder/.test(type)) return { type, kind: 'none', pts: [] };
-        const L = tmp(), t = tmp();
+    // Where an object is drawn in Graphics 1, in world coordinates, computed in
+    // JS from small getValue expressions (x(Point(c, 0.25)), f(1.5),
+    // x(Vertex(poly, 2)), x(Corner(text, 1))) and XML, without adding objects
+    // and without GeoGebra lists. Returns { kind, pts, closed, unbounded, px, ms }:
+    // kind point | path | box | none; px: pts are screen pixels of Graphics 1;
+    // unbounded: the samples depend on the visible window (re-sample when it moves).
+    const valueOf = (expr) => { const v = safe(() => api().getValue(expr), NaN); return typeof v === 'number' && isFinite(v) ? v : null; };
+    const xyOf = (pt) => { const x = valueOf(`x(${pt})`); if (x == null) return null; const y = valueOf(`y(${pt})`); return y == null ? null : [x, y]; };
+    const POLY = /^(polygon|triangle|quadrilateral|pentagon|hexagon|polyline|penstroke)$/;
+    const UNBOUNDED = /^(line|ray|function|hyperbola|parabola|doubleline|parallellines|intersectinglines|conic|implicitpoly|implicitcurve|curvecartesian|locus)$/;
+    function geomOf(name, n) {
+        const g = api(), t0 = performance.now();
+        const type = String(safe(() => g.getObjectType(name), '')).toLowerCase();
+        const out = (o) => Object.assign({ type, pts: [], ms: Math.round(performance.now() - t0) }, o);
+        if (!type || /3d|plane|sphere|quadric|surface|net|polyhedron|pyramid|prism|cone|cylinder|cube|tetrahedron/.test(type)) return out({ kind: 'none', reason: '3D only' });
+        if (!safe(() => g.isDefined(name), true)) return out({ kind: 'none', reason: 'undefined' });
         const vb = bounds(1);
-        let r = { labels: [] }, closed = false;
-        if (type === 'function' && vb) r = await run(`${L}=Sequence((${t},${name}(${t})),${t},${N(vb.xmin)},${N(vb.xmax)},${N((vb.xmax - vb.xmin) / n)})`);
-        if (!r.labels.length) { r = await run(`${L}=Sequence(Point(${name},${t}),${t},0,1,${N(1 / n)})`); closed = /circle|ellipse|polygon|triangle|quadrilateral|pentagon|hexagon/.test(type); }
-        if (!r.labels.length) {
-            // texts, images, buttons: use a corner; numbers and lists have no place on the canvas
-            const c = await run(`${L}={Corner(${name},1)}`);
-            if (!c.labels.length) return { type, kind: 'none', pts: [] };
-            const p = (await listPoints(L)).filter(Boolean);
-            return { type, kind: p.length ? 'anchor' : 'none', pts: p };
+        if (type === 'point') { const x = safe(() => g.getXcoord(name), NaN), y = safe(() => g.getYcoord(name), NaN); return isFinite(x) && isFinite(y) ? out({ kind: 'point', pts: [[x, y]] }) : out({ kind: 'none', reason: 'undefined' }); }
+        const xml = safe(() => g.getXML(name), '') || '';
+        if (type === 'line' && vb) {
+            const m = /<coords x="([^"]+)" y="([^"]+)" z="([^"]+)"/.exec(xml);
+            if (!m) return out({ kind: 'none' });
+            const [a, b, c] = [+m[1], +m[2], +m[3]];
+            const padX = (vb.xmax - vb.xmin) * 0.1, padY = (vb.ymax - vb.ymin) * 0.1;
+            const X0 = vb.xmin - padX, X1 = vb.xmax + padX, Y0 = vb.ymin - padY, Y1 = vb.ymax + padY;
+            const hits = [];
+            if (Math.abs(b) > 1e-14) for (const x of [X0, X1]) { const y = -(a * x + c) / b; if (y >= Y0 && y <= Y1) hits.push([x, y]); }
+            if (Math.abs(a) > 1e-14) for (const y of [Y0, Y1]) { const x = -(b * y + c) / a; if (x >= X0 && x <= X1) hits.push([x, y]); }
+            if (hits.length < 2) return out({ kind: 'none', reason: 'outside the visible window' });
+            hits.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+            return out({ kind: 'path', pts: [hits[0], hits[hits.length - 1]], unbounded: true });
         }
-        const pts = await listPoints(L);
-        return { type, kind: 'path', closed, pts };
+        if (type === 'segment') { const p = xyOf(`Point(${name},0)`), q = xyOf(`Point(${name},1)`); return p && q ? out({ kind: 'path', pts: [p, q] }) : out({ kind: 'none' }); }
+        if (type === 'ray' && vb) {
+            const p = xyOf(`Point(${name},0)`), q = xyOf(`Point(${name},0.5)`);
+            if (!p || !q || (p[0] === q[0] && p[1] === q[1])) return out({ kind: 'none' });
+            const d = Math.hypot(q[0] - p[0], q[1] - p[1]), far = 3 * Math.hypot(vb.xmax - vb.xmin, vb.ymax - vb.ymin) + Math.hypot(p[0] - (vb.xmin + vb.xmax) / 2, p[1] - (vb.ymin + vb.ymax) / 2);
+            return out({ kind: 'path', pts: [p, [p[0] + (q[0] - p[0]) / d * far, p[1] + (q[1] - p[1]) / d * far]], unbounded: true });
+        }
+        if (type === 'vector') {
+            const vx = safe(() => g.getXcoord(name), NaN), vy = safe(() => g.getYcoord(name), NaN);
+            if (!isFinite(vx) || !isFinite(vy)) return out({ kind: 'none' });
+            let st = [0, 0];
+            const se = /<startPoint exp="([^"]+)"/.exec(xml), sc = /<startPoint x="([^"]+)" y="([^"]+)" z="([^"]+)"/.exec(xml);
+            if (se) st = xyOf(unxml(se[1])) || st; else if (sc && +sc[3]) st = [+sc[1] / +sc[3], +sc[2] / +sc[3]];
+            return out({ kind: 'path', pts: [st, [st[0] + vx, st[1] + vy]] });
+        }
+        if (POLY.test(type)) {
+            const k = Math.min(400, Math.round(valueOf(`Length(Vertex(${name}))`) || 0));
+            const pts = [];
+            for (let i = 1; i <= k; i++) pts.push(xyOf(`Vertex(${name},${i})`));
+            if (pts.filter(Boolean).length >= 2) return out({ kind: 'path', pts, closed: type !== 'polyline' && type !== 'penstroke' });
+        }
+        if (type === 'function' && vb) {
+            const m = Math.max(n, 240), pts = [];
+            for (let i = 0; i <= m; i++) { const x = vb.xmin + (vb.xmax - vb.xmin) * i / m, y = valueOf(`${name}(${N(x)})`); pts.push(y == null ? null : [x, y]); }
+            return pts.some(Boolean) ? out({ kind: 'path', pts, unbounded: true, sampled: true }) : out({ kind: 'none', reason: 'undefined in the visible window' });
+        }
+        if (/^(text|image|button|textfield|boolean|numeric|angle|list|combobox|dropdown|inputbox)$/.test(type)) {
+            if (!safe(() => g.getVisible(name), false)) return out({ kind: 'none', reason: 'not shown in Graphics 1' });
+            const cs = [1, 2, 3, 4].map((k) => xyOf(`Corner(${name},${k})`)).filter(Boolean);
+            if (cs.length >= 2) return out({ kind: 'box', pts: cs });
+            // sliders, checkboxes, buttons and input boxes pinned to the screen: their XML has pixels
+            const sl = /<slider [^>]*\bx="([^"]+)" y="([^"]+)"[^>]*>/.exec(xml);
+            const abs = /<absoluteScreenLocation x="([^"]+)" y="([^"]+)"/.exec(xml);
+            const dim = /<dimensions width="([^"]+)" height="([^"]+)"/.exec(xml);
+            if (sl) {
+                const w = +(/\bwidth="([^"]+)"/.exec(sl[0]) || [0, 200])[1], horiz = !/horizontal="false"/.test(sl[0]), fixed = /fixed="true"/.test(sl[0]) || /absoluteScreenLocation/.test(xml);
+                const x = +sl[1], y = +sl[2];
+                if (fixed) return out({ kind: 'box', px: true, pts: horiz ? [[x - 8, y - 14], [x + w + 8, y + 14]] : [[x - 14, y - w - 8], [x + 14, y + 8]] });
+                if (vb) { const wx = w * vb.px.invXscale, wy = w * vb.px.invYscale; return out({ kind: 'box', pts: horiz ? [[x, y - 14 * vb.px.invYscale], [x + wx, y + 14 * vb.px.invYscale]] : [[x - 14 * vb.px.invXscale, y], [x + 14 * vb.px.invXscale, y + wy]] }); }
+            }
+            if (abs) { const x = +abs[1], y = +abs[2], w = dim ? +dim[1] : 40, h = dim ? +dim[2] : 28; return out({ kind: 'box', px: true, pts: [[x - 4, y - 4], [x + Math.max(w, 24) + 4, y + Math.max(h, 20) + 4]] }); }
+            return out({ kind: 'none', reason: type === 'numeric' || type === 'angle' ? 'a number not shown as a slider' : type === 'list' ? 'a list (highlight its elements by name)' : 'no position' });
+        }
+        // conics, arcs, curves, loci, implicit curves: walk the path parameter
+        const m = Math.max(24, n), pts = [];
+        for (let i = 0; i <= m; i++) pts.push(xyOf(`Point(${name},${N(i / m)})`));
+        if (pts.filter(Boolean).length >= 2) return out({ kind: 'path', pts, closed: /^(circle|ellipse)$/.test(type), unbounded: UNBOUNDED.test(type), sampled: true });
+        return out({ kind: 'none', reason: 'not a drawn path' });
     }
     def('export_view', async (input) => {
         noExtra(input, ['view', 'objects', 'region', 'padding', 'scale']);
@@ -1177,19 +1276,18 @@
             box = { x0: region.xmin, x1: region.xmax, y0: region.ymin, y1: region.ymax };
         } else if (objects && objects.length) {
             const vb = bounds(1);
-            await readOnlyQuiet(async () => {
-                for (const n of objects) {
-                    if (!exists(n)) { missing.push(n); continue; }
-                    const s = await samplePath(n, 60);
-                    const unbounded = /line|ray|function|hyperbola|parabola|curve|implicit|locus/.test(s.type);
-                    for (const p of s.pts) {
-                        if (!p || !isFinite(p[0]) || !isFinite(p[1])) continue;
-                        if (unbounded && vb && (p[0] < vb.xmin || p[0] > vb.xmax || p[1] < vb.ymin || p[1] > vb.ymax)) continue;
-                        if (!box) box = { x0: p[0], x1: p[0], y0: p[1], y1: p[1] };
-                        else { box.x0 = Math.min(box.x0, p[0]); box.x1 = Math.max(box.x1, p[0]); box.y0 = Math.min(box.y0, p[1]); box.y1 = Math.max(box.y1, p[1]); }
-                    }
+            const toWorld = (p) => [v.xMin + p[0] * v.invXscale, v.yMin + (v.height - p[1]) * v.invYscale];
+            for (const n of objects) {
+                if (!exists(n)) { missing.push(n); continue; }
+                const s = geomOf(n, 60);
+                for (let p of s.pts) {
+                    if (!p || !isFinite(p[0]) || !isFinite(p[1])) continue;
+                    if (s.px) p = toWorld(p);
+                    if (s.unbounded && vb && (p[0] < vb.xmin || p[0] > vb.xmax || p[1] < vb.ymin || p[1] > vb.ymax)) continue;
+                    if (!box) box = { x0: p[0], x1: p[0], y0: p[1], y1: p[1] };
+                    else { box.x0 = Math.min(box.x0, p[0]); box.x1 = Math.max(box.x1, p[0]); box.y0 = Math.min(box.y0, p[1]); box.y1 = Math.max(box.y1, p[1]); }
                 }
-            });
+            }
             if (!box) fail(`None of these objects has a position in Graphics 1: ${objects.join(', ')}.` + (missing.length ? ` Not found: ${missing.join(', ')}.` : ''));
             const w = box.x1 - box.x0, h = box.y1 - box.y0;
             const minW = v.invXscale * 60, minH = v.invYscale * 60;
@@ -1229,8 +1327,6 @@
         const text = `${what}` + (shown ? ` showing x ${shown.xmin} to ${shown.xmax}, y ${shown.ymin} to ${shown.ymax}` : '') + (box ? ' (zoomed for this picture only; the user\'s view is unchanged)' : '') + (missing.length ? `. Not found: ${missing.join(', ')}` : '') + '.';
         return { ok: true, image: png, result: text, summary: box ? `Zoomed picture${objects ? ' of ' + short(objects.join(', '), 40) : ''}` : what };
     });
-    // scratch without the XML comparison (used inside tools that do their own bookkeeping)
-    const readOnlyQuiet = (fn) => scratch(fn);
 
     def('filmstrip', async (input) => {
         noExtra(input, ['object', 'values', 'from', 'to', 'frames', 'scale']);
@@ -1526,7 +1622,7 @@
             if (t === 'point') pos = `${near}+(${N(dx)},${N(dy)})`;
             else {
                 let anchor = null;
-                await scratch(async () => { const s = await samplePath(near, 40); const p = s.pts.filter((q) => q && isFinite(q[0]) && isFinite(q[1]) && (!vb || (q[0] >= vb.xmin && q[0] <= vb.xmax && q[1] >= vb.ymin && q[1] <= vb.ymax))); if (p.length) anchor = p[Math.floor(p.length / 2)]; });
+                { const s = geomOf(near, 40); const p = s.px ? [] : s.pts.filter((q) => q && isFinite(q[0]) && isFinite(q[1]) && (!vb || (q[0] >= vb.xmin && q[0] <= vb.xmax && q[1] >= vb.ymin && q[1] <= vb.ymax))); if (p.length) anchor = p[Math.floor(p.length / 2)]; }
                 if (!anchor) fail(`"${near}" has no visible position in Graphics 1 to put a text next to. Use "at" or "corner".`);
                 pos = `(${N(r4(anchor[0] + dx))},${N(r4(anchor[1] + dy))})`;
             }
@@ -1774,10 +1870,15 @@
     };
 
     // ---------- on-canvas layer: pointing, highlighting, waiting ----------
+    // An SVG over Graphics 1. A ticker (every 120 ms, only while something is
+    // shown and the page is visible) follows the view and the objects: points
+    // every tick, other shapes re-sampled when they change, within a small time
+    // budget per tick so a drag never stalls the page.
     let layer = null, svg = null, ticker = null;
-    const marks = []; // { name, kind, pts, until, el }
-    let noteEl = null, noteAnchor = null, waitEl = null;
+    const marks = []; // { name, geo, sig, until, el, hidden }
+    let noteEl = null, waitEl = null;
     const SVGNS = 'http://www.w3.org/2000/svg';
+    const TICK_MS = 120, TICK_BUDGET_MS = 24;
     function ensureLayer() {
         if (layer && layer.isConnected) return layer;
         layer = document.createElement('div');
@@ -1789,42 +1890,76 @@
         return layer;
     }
     const toPx = (v, p) => [(p[0] - v.xMin) / v.invXscale, v.height - (p[1] - v.yMin) / v.invYscale];
+    const viewSig = (v) => v ? [v.xMin, v.yMin, v.invXscale, v.invYscale, v.width, v.height].map((x) => +(+x).toPrecision(9)).join() : '';
+    // Changes when the shape changes. The value text alone misses moves that keep
+    // it (a dragged segment keeps its length, a text its content), so add a probe point.
+    function markSig(m, vs) {
+        const g = api(), n = m.name, geo = m.geo || {}, type = geo.type || '';
+        let sig = safe(() => g.getValueString(n), '');
+        if (geo.kind === 'box') sig += '|' + (geo.px ? hash(safe(() => g.getXML(n), '')) : JSON.stringify(xyOf(`Corner(${n},1)`)));
+        else if (POLY.test(type)) sig += '|' + JSON.stringify(xyOf(`Vertex(${n},1)`));
+        else if (/^(segment|ray|locus|curvecartesian|conicpart|arc|sector)$/.test(type)) sig += '|' + JSON.stringify(xyOf(`Point(${n},0)`));
+        else if (type === 'vector') sig += '|' + (/<startPoint[^>]*>/.exec(safe(() => g.getXML(n), '')) || [''])[0];
+        return sig + (geo.unbounded ? '|' + vs : '');
+    }
+    function pathD(v, m) {
+        const geo = m.geo;
+        if (geo.kind === 'box') {
+            const P = geo.pts.map((q) => (geo.px ? q : toPx(v, q)));
+            const xs = P.map((q) => q[0]), ys = P.map((q) => q[1]);
+            const x0 = Math.min(...xs) - 6, x1 = Math.max(...xs) + 6, y0 = Math.min(...ys) - 6, y1 = Math.max(...ys) + 6, r = 8;
+            return { d: `M${x0 + r} ${y0}H${x1 - r}Q${x1} ${y0} ${x1} ${y0 + r}V${y1 - r}Q${x1} ${y1} ${x1 - r} ${y1}H${x0 + r}Q${x0} ${y1} ${x0} ${y1 - r}V${y0 + r}Q${x0} ${y0} ${x0 + r} ${y0}Z`, mid: [x1, y0] };
+        }
+        let d = '', pen = false, prev = null;
+        const inside = [], jump = Math.max(v.width, v.height) * 0.6;
+        for (const q of geo.pts) {
+            if (!q || !isFinite(q[0]) || !isFinite(q[1])) { pen = false; prev = null; continue; }
+            const p = toPx(v, q);
+            if (Math.abs(p[0]) > 20000 || Math.abs(p[1]) > 20000) { pen = false; prev = null; continue; }
+            if (geo.sampled && prev && Math.hypot(p[0] - prev[0], p[1] - prev[1]) > jump) pen = false; // branch change of a hyperbola, pole of a function
+            d += (pen ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1);
+            pen = true; prev = p;
+            if (p[0] > 8 && p[0] < v.width - 8 && p[1] > 8 && p[1] < v.height - 8) inside.push(p);
+        }
+        if (geo.closed && d) d += 'Z';
+        return { d: d || 'M0 0', mid: inside.length ? inside[Math.floor(inside.length / 2)] : null };
+    }
     function draw() {
         const g = api();
         const now = Date.now();
         for (let i = marks.length - 1; i >= 0; i--) if (marks[i].until < now || !exists(marks[i].name)) { marks[i].el.remove(); marks.splice(i, 1); }
         if (!marks.length && noteEl) { noteEl.remove(); noteEl = null; }
-        if (!marks.length && !waitEl) { if (ticker) { clearInterval(ticker); ticker = null; } if (layer) layer.style.display = 'none'; return; }
+        if (!marks.length && !waitEl) { stopTicker(); if (layer) layer.style.display = 'none'; return; }
         const v = viewProps(1);
         if (!v || !layer) { if (layer) layer.style.display = 'none'; return; }
         layer.style.display = '';
         layer.style.left = v.left + 'px'; layer.style.top = v.top + 'px'; layer.style.width = v.width + 'px'; layer.style.height = v.height + 'px';
         svg.setAttribute('viewBox', `0 0 ${v.width} ${v.height}`);
+        const vs = viewSig(v), t0 = performance.now();
         let anchorPx = null;
         for (const m of marks) {
-            if (m.kind === 'point') {
-                const p = toPx(v, [safe(() => g.getXcoord(m.name), 0), safe(() => g.getYcoord(m.name), 0)]);
-                for (const c of m.el.querySelectorAll('circle')) { c.setAttribute('cx', p[0]); c.setAttribute('cy', p[1]); }
+            if (m.geo.kind === 'point') {
+                const x = safe(() => g.getXcoord(m.name), NaN), y = safe(() => g.getYcoord(m.name), NaN);
+                if (!isFinite(x) || !isFinite(y)) { m.el.style.display = 'none'; continue; }
+                const p = toPx(v, [x, y]);
+                m.el.style.display = '';
+                for (const c of m.el.querySelectorAll('circle')) { c.setAttribute('cx', p[0].toFixed(1)); c.setAttribute('cy', p[1].toFixed(1)); }
                 if (!anchorPx) anchorPx = p;
-            } else {
-                if (m.value !== safe(() => g.getValueString(m.name), m.value)) { m.until = 0; continue; } // it moved: drop the stale outline
-                let d = '', pen = false, mid = null;
-                const inside = [];
-                for (const q of m.pts) {
-                    if (!q || !isFinite(q[0]) || !isFinite(q[1])) { pen = false; continue; }
-                    const p = toPx(v, q);
-                    if (Math.abs(p[0]) > 20000 || Math.abs(p[1]) > 20000) { pen = false; continue; }
-                    d += (pen ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1);
-                    pen = true;
-                    if (p[0] > 8 && p[0] < v.width - 8 && p[1] > 8 && p[1] < v.height - 8) inside.push(p);
-                }
-                if (m.closed && d) d += 'Z';
-                if (inside.length) mid = inside[Math.floor(inside.length / 2)];
-                for (const path of m.el.querySelectorAll('path')) path.setAttribute('d', d || 'M0 0');
-                const dot = m.el.querySelector('circle');
-                if (dot) { if (m.kind === 'anchor' && inside.length) { dot.setAttribute('cx', inside[0][0]); dot.setAttribute('cy', inside[0][1]); dot.style.display = ''; } else dot.style.display = 'none'; }
-                if (!anchorPx && mid) anchorPx = mid;
+                continue;
             }
+            const sig = markSig(m, vs);
+            if (sig !== m.sig) {
+                // it moved or the view moved: re-sample when cheap, else hide until there is time
+                if (performance.now() - t0 + Math.max(2, m.geo.ms) > TICK_BUDGET_MS && m.drawnOnce) { m.el.style.display = 'none'; m.stale = true; continue; }
+                const geo = geomOf(m.name, 120);
+                m.sig = sig; m.stale = false;
+                if (geo.kind === 'none') { m.until = 0; continue; }
+                m.geo = geo;
+                m.d = null;
+            }
+            if (m.d == null || m.vs !== vs) { const r = pathD(v, m); m.d = r.d; m.mid = r.mid; m.vs = vs; for (const path of m.el.querySelectorAll('path')) path.setAttribute('d', m.d); }
+            m.el.style.display = ''; m.drawnOnce = true;
+            if (!anchorPx && m.mid) anchorPx = m.mid;
         }
         if (noteEl) {
             const a = anchorPx || [v.width / 2, 40];
@@ -1836,8 +1971,12 @@
             noteEl.style.top = Math.max(8, Math.min(v.height - h - 8, y)) + 'px';
         }
     }
-    function startTicker() { ensureLayer(); if (!ticker) ticker = setInterval(draw, 120); draw(); }
-    function clearMarks() { for (const m of marks) m.el.remove(); marks.length = 0; if (noteEl) { noteEl.remove(); noteEl = null; } draw(); }
+    function stopTicker() { if (ticker) { clearInterval(ticker); ticker = null; } }
+    function startTicker() { ensureLayer(); if (!ticker) ticker = setInterval(() => safe(draw), TICK_MS); safe(draw); }
+    // When the window is minimised or on another Space nothing needs drawing: stop the ticker, catch up on return.
+    // (The hidden test app starts hidden and never sends this event, so the ticker still runs there.)
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') stopTicker(); else if (marks.length || waitEl) startTicker(); });
+    function clearMarks() { for (const m of marks) m.el.remove(); marks.length = 0; if (noteEl) { noteEl.remove(); noteEl = null; } safe(draw); }
     Ext.clearHighlights = clearMarks;
     def('highlight', async (input) => {
         noExtra(input, ['objects', 'note', 'seconds', 'clear']);
@@ -1854,33 +1993,30 @@
         clearMarks();
         ensureLayer();
         const shown = [], unplaced = [];
-        const xml0 = g.getXML();
-        await scratch(async () => {
-            for (const n of objects) {
-                if (!exists(n)) continue;
-                const s = await samplePath(n, 120);
-                const usable = s.pts.filter((p) => p && isFinite(p[0]) && isFinite(p[1]));
-                if (s.kind === 'none' || !usable.length || !safe(() => g.getVisible(n), true)) { unplaced.push(n); continue; }
-                const el = document.createElementNS(SVGNS, 'g');
-                el.setAttribute('class', 'gsx-mark');
-                if (s.kind === 'point') el.innerHTML = '<circle class="gsx-ring" r="13"/><circle class="gsx-pulse" r="13"/>';
-                else if (s.kind === 'anchor') el.innerHTML = '<circle class="gsx-ring" r="13"/>';
-                else el.innerHTML = '<path class="gsx-glow"/><path class="gsx-trace"/>';
-                svg.append(el);
-                marks.push({ name: n, kind: s.kind, pts: s.pts, closed: s.closed, until: Date.now() + seconds * 1000, el, value: null });
-                shown.push(n);
-            }
-        });
-        for (const m of marks) m.value = safe(() => g.getValueString(m.name), '');
+        const vs = viewSig(viewProps(1));
+        for (const n of objects) {
+            if (!exists(n)) continue;
+            const geo = geomOf(n, 120);
+            const usable = geo.pts.filter((p) => p && isFinite(p[0]) && isFinite(p[1]));
+            if (geo.kind === 'none' || !usable.length || !safe(() => g.getVisible(n), true)) { unplaced.push(geo.reason ? `${n} (${geo.reason})` : `${n} (hidden)`); continue; }
+            const el = document.createElementNS(SVGNS, 'g');
+            el.setAttribute('class', 'gsx-mark');
+            if (geo.kind === 'point') el.innerHTML = '<circle class="gsx-ring" r="13"/><circle class="gsx-pulse" r="13"/>';
+            else el.innerHTML = '<path class="gsx-glow"/><path class="gsx-trace"/>';
+            svg.append(el);
+            const m = { name: n, geo, until: Date.now() + seconds * 1000, el };
+            m.sig = markSig(m, vs);
+            marks.push(m);
+            shown.push(n);
+        }
         if (note && shown.length) { noteEl = document.createElement('div'); noteEl.className = 'gsx-note'; noteEl.textContent = note; layer.append(noteEl); }
         startTicker();
-        const edited = g.getXML() !== xml0;
-        if (!shown.length) return bad(`None of these can be marked in Graphics 1 (hidden, undefined, 3D only or not a drawn object): ${unplaced.join(', ')}.`);
+        if (!shown.length) return bad(`None of these can be marked in Graphics 1: ${unplaced.join(', ')}.`);
         const result = { highlighted: shown, seconds };
         if (unplaced.length) result.not_drawn = unplaced;
         if (missing.length) result.not_found = missing;
-        result.note = 'A glowing outline (or ring for points) is over these in Graphics 1' + (note ? ', with your note beside it' : '') + '. It fades by itself and is not part of the construction.';
-        return { ok: true, edited: edited || undefined, result, summary: `Pointing at ${short(shown.join(', '), 60)}` };
+        result.note = 'A glowing outline (a ring for points, a frame for texts and controls) is over these in Graphics 1' + (note ? ', with your note beside it' : '') + '. It follows them when they move, fades by itself and is not part of the construction.';
+        return { ok: true, result, summary: `Pointing at ${short(shown.join(', '), 60)}` };
     });
 
     // ---------- waiting for the user ----------
@@ -1907,7 +2043,7 @@
         const wantType = type ? (TYPE_ALIAS[type.toLowerCase()] || type.toLowerCase()) : null;
         const test = async () => {
             let v = null;
-            await scratch(async () => { const B = tmp(); const r = await run(`${B}=(${condition})`); if (!r.labels.length) v = { error: hint(r.error) }; else if (g.getObjectType(B) !== 'boolean') v = { error: 'not a true/false expression' }; else v = { value: safe(() => g.isDefined(B), false) && g.getValue(B) === 1 }; });
+            await exclusive(() => scratch(async () => { const B = tmp(); const r = await run(`${B}=(${condition})`); if (!r.labels.length) v = { error: hint(r.error) }; else if (g.getObjectType(B) !== 'boolean') v = { error: 'not a true/false expression' }; else v = { value: safe(() => g.isDefined(B), false) && g.getValue(B) === 1 }; }));
             return v;
         };
         if (until === 'condition') {
