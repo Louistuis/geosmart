@@ -45,7 +45,7 @@ const mock = spawn(process.execPath, [path.join(ROOT, 'tools/mock-api.mjs'), POR
     ok('capabilities lists host tools with kinds', ['playbook:read', 'compute:compute', 'update_plan:plan', 'ask_user:ask', 'present_result:plan', 'verify:compute', 'look:look', 'run_commands:edit', 'cas:read'].every((x) => caps.tools.some((t) => t.name + ':' + t.kind === x)), caps.tools.map((t) => t.name + ':' + t.kind));
     const capsNb = await handlers['geosmart:capabilities']({ sender: wc, senderFrame: { url: 'app://html/classic.html?&lang=nb_NO', parent: null } });
     ok('capabilities from a Norwegian page have Norwegian labels', capsNb.tools.find((t) => t.name === 'get_construction').label === 'Leser konstruksjonen' && capsNb.tools.find((t) => t.name === 'highlight').label === 'Markerer objekter', capsNb.tools.slice(0, 5));
-    ok('capabilities version and compute', caps.version === '6.0-test' && caps.compute.ok && caps.compute.math, caps);
+    ok('capabilities version and compute', caps.version === 'dev' && caps.compute.ok && caps.compute.math, caps);
     // The system prompt names only tools that exist (or their fields), lists every playbook, has no em dashes.
     const sys = G._test.system;
     const all = G._test.toolList(true);
