@@ -63,5 +63,9 @@
  {"id":"calc-min-dist","area":"optimisation","level":3,"prompt":"What is the shortest distance from the point (0, 3) to the parabola y = x^2? Give an exact value.","answer":"sqrt(11)/2","check":{"type":"closed"},"source":"original","verified":true},
  {"id":"vec-cos","area":"vectors","level":1,"prompt":"Find cos θ, where θ is the angle between u = (1, 2, 2) and v = (2, -1, 2).","answer":"4/9","check":{"type":"exact"},"source":"original","verified":true},
  {"id":"int-improper","area":"integrals","level":3,"prompt":"Evaluate the integral of x^3 e^(-2x) from 0 to infinity exactly.","answer":"3/8","check":{"type":"exact"},"source":"original","verified":true},
- {"id":"nt-order","area":"number theory","level":3,"prompt":"How long is the repeating block in the decimal expansion of 1/97?","answer":"96","check":{"type":"exact"},"source":"original","verified":true}
+ {"id":"nt-order","area":"number theory","level":3,"prompt":"How long is the repeating block in the decimal expansion of 1/97?","answer":"96","check":{"type":"exact"},"source":"original","verified":true},
+ {"id":"nt-digitsum-3pow","area":"number theory","level":3,"prompt":"Hva er tverrsummen av 3^500?","answer":"1035","check":{"type":"exact"},"source":"original","verified":true},
+ {"id":"nt-carmichael","area":"number theory","level":4,"prompt":"What is the smallest Carmichael number greater than 10000?","answer":"10585","check":{"type":"exact"},"source":"original","verified":true},
+ {"id":"hp-zeta3-30","area":"high precision","level":5,"prompt":"Compute ζ(3) = 1 + 1/2^3 + 1/3^3 + ... to 30 decimal places.","answer":"1.202056903159594285399738161511","check":{"type":"numeric","digits":31},"source":"original","verified":true},
+ {"id":"comb-motzkin","area":"combinatorics","level":4,"prompt":"Ten points lie on a circle. In how many ways can you draw any number of chords between them (including none) so that no two chords share a point, inside the circle or at an end?","answer":"2188","check":{"type":"exact"},"source":"original","verified":true}
 ]

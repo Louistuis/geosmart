@@ -226,4 +226,27 @@ out['int-improper'] = S(F(factorial(3), 2**4))
 seen, r, k = {}, 1, 0
 while r not in seen: seen[r] = k; r = (r * 10) % 97; k += 1
 out['nt-order'] = str(k - seen[r])
+
+# ----- batch 6 -----
+out['nt-digitsum-3pow'] = str(sum(int(c) for c in str(pow(3, 500))))
+def factor(n):
+    f, d = {}, 2
+    while d * d <= n:
+        while n % d == 0: f[d] = f.get(d, 0) + 1; n //= d
+        d += 1
+    if n > 1: f[n] = f.get(n, 0) + 1
+    return f
+n = 10001
+while True:
+    fa = factor(n)
+    if len(fa) >= 2 and all(e == 1 for e in fa.values()) and all((n - 1) % (p - 1) == 0 for p in fa): break
+    n += 1
+out['nt-carmichael'] = str(n)
+# zeta(3): direct sum to N plus Euler-Maclaurin tail
+Nz = 10000
+z = sum(D(1) / D(k)**3 for k in range(1, Nz))
+Nd = D(Nz)
+z += 1 / (2 * Nd**2) + 1 / (2 * Nd**3) + 1 / (4 * Nd**4) - 1 / (12 * Nd**6) + 1 / (12 * Nd**8)
+out['hp-zeta3-30'] = trunc(z, 30)
+out['comb-motzkin'] = str(sum(comb(10, 2 * k) * comb(2 * k, k) // (k + 1) for k in range(6)))
 print(json.dumps(out, indent=1))

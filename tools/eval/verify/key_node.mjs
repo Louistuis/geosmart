@@ -146,4 +146,11 @@ out['hp-sqrt2-sqrt3-30'] = fixedStr(isqrt(2n * 10n ** 120n) + isqrt(3n * 10n ** 
 { const u = [1n, 2n, 2n], v = [2n, -1n, 2n]; const d = u.reduce((s, x, i) => s + x * v[i], 0n); out['vec-cos'] = S(R(d, isqrt(u.reduce((s, x) => s + x * x, 0n)) * isqrt(v.reduce((s, x) => s + x * x, 0n)))); }
 { const f = (x) => x ** 3 * Math.exp(-2 * x); const n = 20000, a = 0, b = 40, h = (b - a) / n; let s = f(a) + f(b); for (let i = 1; i < n; i++) s += (i % 2 ? 4 : 2) * f(a + i * h); out['int-improper'] = Math.abs((s * h) / 3 - 0.375) < 1e-10 ? '3/8' : 'MISMATCH'; }
 { let k = 1, x = 10 % 97; while (x !== 1) { x = (x * 10) % 97; k++; } out['nt-order'] = String(k); }
+
+// ----- batch 6 -----
+out['nt-digitsum-3pow'] = String([...(3n ** 500n).toString()].reduce((s, c) => s + Number(c), 0));
+{ const g = (a, b) => { while (b) [a, b] = [b, a % b]; return a; }; const isPrime = (n) => { for (let d = 2; d * d <= n; d++) if (n % d === 0) return false; return n > 1; };
+  let n = 10001; for (; ; n += 2) { if (isPrime(n)) continue; let ok = true; for (let a = 2; a < n && ok; a++) if (g(a, n) === 1 && modpow(BigInt(a), BigInt(n - 1), BigInt(n)) !== 1n) ok = false; if (ok) break; } out['nt-carmichael'] = String(n); }
+{ let s = 0n; for (let n = 1n; n <= 120n; n++) { const t = ONE / (n ** 3n * binom(2n * n, n)); s += n % 2n ? t : -t; } out['hp-zeta3-30'] = fixedStr((5n * s) / 2n, P, 30); }
+{ const M = [1n, 1n]; for (let n = 2; n <= 10; n++) { let v = M[n - 1]; for (let k = 0; k <= n - 2; k++) v += M[k] * M[n - 2 - k]; M.push(v); } out['comb-motzkin'] = M[10].toString(); }
 console.log(JSON.stringify(out, null, 1));
