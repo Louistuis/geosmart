@@ -43,6 +43,8 @@ const mock = spawn(process.execPath, [path.join(ROOT, 'tools/mock-api.mjs'), POR
     await new Promise((r) => setTimeout(r, 600));
     const caps = await handlers['geosmart:capabilities'](e);
     ok('capabilities lists host tools with kinds', ['playbook:read', 'compute:compute', 'update_plan:plan', 'ask_user:ask', 'present_result:plan', 'verify:compute', 'look:look', 'run_commands:edit', 'cas:read'].every((x) => caps.tools.some((t) => t.name + ':' + t.kind === x)), caps.tools.map((t) => t.name + ':' + t.kind));
+    const capsNb = await handlers['geosmart:capabilities']({ sender: wc, senderFrame: { url: 'app://html/classic.html?&lang=nb_NO', parent: null } });
+    ok('capabilities from a Norwegian page have Norwegian labels', capsNb.tools.find((t) => t.name === 'get_construction').label === 'Leser konstruksjonen' && capsNb.tools.find((t) => t.name === 'highlight').label === 'Markerer objekter', capsNb.tools.slice(0, 5));
     ok('capabilities version and compute', caps.version === '6.0-test' && caps.compute.ok && caps.compute.math, caps);
     // The system prompt names only tools that exist (or their fields), lists every playbook, has no em dashes.
     const sys = G._test.system;
@@ -51,7 +53,11 @@ const mock = spawn(process.execPath, [path.join(ROOT, 'tools/mock-api.mjs'), POR
     const schemaText = JSON.stringify(all) + require('fs').readFileSync(path.join(ROOT, 'src/geosmart/ext-tools.js'), 'utf8');
     const stray = [...new Set(sys.match(/\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/g))].filter((id) => !names.has(id) && !schemaText.includes(id));
     ok('prompt names no tool that does not exist', stray.length === 0, stray);
-    ok('prompt never names a dropped tool', !/\b(export_view|highlight|filmstrip|wait_for_user)\b/.test(sys));
+    const HOSTT = require(path.join(ROOT, 'src/geosmart/host-tools.js'));
+    const editNames = new Set(require(path.join(ROOT, 'src/geosmart/ext-tools.js')).edit.map((t) => t.name));
+    ok('the four returning extension tools are offered with their kinds', ['export_view:look', 'filmstrip:look', 'highlight:read', 'wait_for_user:read'].every((x) => { const [n, k] = x.split(':'); return names.has(n) && HOSTT.kindOf(n, editNames) === k; }), [...names]);
+    ok('every offered tool has its own label in English and Norwegian', all.every((t) => HOSTT.LABELS.en[t.name] && HOSTT.LABELS.nb[t.name]), all.filter((t) => !HOSTT.LABELS.en[t.name] || !HOSTT.LABELS.nb[t.name]).map((t) => t.name));
+    ok('no em dashes in any label', ['en', 'nb'].every((l) => all.every((t) => !/\u2014/.test(HOSTT.labelOf(t.name, {}, l)))));
     const PB = require(path.join(ROOT, 'src/geosmart/playbooks'));
     ok('prompt lists every playbook id', PB.length === 12 && PB.every((p) => sys.includes(`- ${p.id}: `)), PB.map((p) => p.id));
     ok('playbook tool offered with all ids, edits on or off', [true, false].every((on) => { const t = G._test.toolList(on).find((x) => x.name === 'playbook'); return t && t.input_schema.properties.id.enum.length === 12; }));

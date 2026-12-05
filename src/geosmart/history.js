@@ -1,14 +1,22 @@
-// Keeps long runs healthy: before each model step, old screenshots become a
-// short note and big old tool results are trimmed. Only the content of tool
-// results changes; no message or item is ever added or removed, so every tool
-// call keeps its result and the provider's pairing rules hold.
-//   compact(format, hist, { keepImages, keepBatches, maxOld })
+// Keeps long runs healthy: old screenshots become a short note and big old
+// tool results are trimmed. Only the content of tool results changes; no
+// message or item is ever added or removed, so every tool call keeps its
+// result and the provider's pairing rules hold.
+//
+// Prompt caches (Anthropic breakpoints, OpenAI and Gemini prefix caching)
+// only reuse an unchanged prefix, and any edit to old content forces the
+// whole rest of the conversation to be cached again. So compaction runs in
+// epochs: nothing old changes until there is real excess (more than
+// maxImages screenshots, or more than `slack` characters over the cap in old
+// results); then everything due is compacted at once, down to keepImages
+// screenshots, and the prefix stays stable again for many steps.
+//   compact(format, hist, { keepImages, maxImages, keepBatches, maxOld, slack })
 //   format: 'anthropic' | 'openai' (also the ChatGPT plan) | 'gemini'
 'use strict';
 
 const IMAGE_NOTE = '[Older screenshot removed to keep the conversation small. Call look again to see the current state.]';
 const TRIM_RE = /\n\[trimmed \d+ characters\]\n/;
-const DEFAULTS = { keepImages: 2, keepBatches: 2, maxOld: 8000 };
+const DEFAULTS = { keepImages: 2, maxImages: 6, keepBatches: 2, maxOld: 8000, slack: 40000 };
 
 // Head and tail stay (results usually lead with the answer and end with
 // totals or the last error); the middle goes. Idempotent.
@@ -86,27 +94,27 @@ const FORMATS = {
 function compact(format, hist, opts) {
     const o = Object.assign({}, DEFAULTS, opts || {});
     const get = FORMATS[format];
-    const out = { images: 0, trimmed: 0 };
+    const out = { images: 0, trimmed: 0, due: false };
     if (!get || !Array.isArray(hist)) return out;
     const batches = get(hist);
-    // Screenshots: keep the newest few anywhere in the conversation.
-    let seen = 0;
-    for (let b = batches.length - 1; b >= 0; b--) {
-        for (let i = batches[b].length - 1; i >= 0; i--) {
-            const h = batches[b][i];
-            if (!h.image) continue;
-            if (++seen > o.keepImages) { h.dropImage(); out.images++; }
-        }
-    }
-    // Text: results the model saw a while ago get a size cap.
+    // Screenshots, newest first.
+    const images = [];
+    for (let b = batches.length - 1; b >= 0; b--) for (let i = batches[b].length - 1; i >= 0; i--) if (batches[b][i].image) images.push(batches[b][i]);
+    // Results the model saw a while ago that are over the cap and not trimmed yet.
+    const old = [];
+    let excess = 0;
     for (let b = 0; b < batches.length - o.keepBatches; b++) {
         for (const h of batches[b]) {
             const t = h.text();
-            if (t == null || t.length <= o.maxOld) continue;
-            const next = trimText(t, o.maxOld);
-            if (next !== t) { h.setText(next); out.trimmed++; }
+            if (t == null || t.length <= o.maxOld || TRIM_RE.test(t)) continue;
+            old.push([h, t]);
+            excess += t.length - o.maxOld;
         }
     }
+    out.due = images.length > o.maxImages || excess > o.slack;
+    if (!out.due) return out;
+    for (const h of images.slice(o.keepImages)) { h.dropImage(); out.images++; }
+    for (const [h, t] of old) { h.setText(trimText(t, o.maxOld)); out.trimmed++; }
     return out;
 }
 

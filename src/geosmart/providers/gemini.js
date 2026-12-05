@@ -94,7 +94,8 @@ module.exports = {
                 parts.push(p);
             }
         }
-        usage.input += usage._in || 0; usage.cacheRead += usage._cache || 0; usage.output += usage._out || 0;
+        // promptTokenCount already includes the cached part.
+        usage.input += Math.max(0, (usage._in || 0) - (usage._cache || 0)); usage.cacheRead += usage._cache || 0; usage.output += usage._out || 0;
         delete usage._in; delete usage._cache; delete usage._out;
         hist.push({ role: 'model', parts: parts.length ? parts : [{ text: '' }] });
         if (/SAFETY|PROHIBITED|BLOCKLIST|SPII|RECITATION/.test(finish || '')) return { stop: 'refusal', calls: [] };
