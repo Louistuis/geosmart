@@ -13,7 +13,8 @@ G.guardNavigation({ on: (ev, fn) => { on[ev] = fn; }, setWindowOpenHandler: (fn)
 let pass = 0, fail = 0;
 const ok = (n, c, d) => { if (c) pass++; else { fail++; console.log('FAIL', n, JSON.stringify(d)); } };
 const nav = (url) => { let prevented = false; on['will-navigate']({ preventDefault: () => { prevented = true; } }, url); return prevented; };
-ok('local app page may load', nav('file:///Applications/GeoGebra.app/Contents/Resources/app/html/classic.html') === false);
+ok('app: page may load', nav('app://geogebra/html/classic.html') === false);
+ok('local file page may load', nav('file:///Applications/GeoGebra.app/Contents/Resources/app/html/classic.html') === false);
 ok('web page is blocked', nav('https://evil.example/') === true && opened.includes('https://evil.example/'), opened);
 ok('http is blocked, not opened', nav('http://evil.example/') === true && !opened.includes('http://evil.example/'), opened);
 ok('javascript/data blocked', nav('data:text/html,hi') === true && nav('javascript:alert(1)') === true);

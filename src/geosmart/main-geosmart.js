@@ -583,11 +583,11 @@ function wireIpc() {
     }
 }
 
-// The GeoGebra window only ever shows GeoGebra's own local pages. A link or
+// The GeoGebra window only ever shows GeoGebra's own local pages (app: or file:). A link or
 // script that tries to load a web page there (or open one in a new window)
 // goes to the user's browser instead when it is https, and nowhere otherwise.
 function guardNavigation(wc) {
-    const local = (url) => /^file:\/\//i.test(String(url));
+    const local = (url) => /^(app|file):/i.test(String(url)); // GeoGebra's page is app://, its files file://
     const outside = (url) => { if (/^https:\/\//i.test(String(url))) shell.openExternal(url); };
     wc.on('will-navigate', (e, url) => { if (!local(url)) { e.preventDefault(); outside(url); } });
     wc.setWindowOpenHandler(({ url }) => { if (local(url)) return { action: 'allow' }; outside(url); return { action: 'deny' }; });
