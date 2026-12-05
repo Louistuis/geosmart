@@ -1,14 +1,14 @@
 {
-  "version": "2.0.2",
-  "tag": "v2.0.2",
+  "version": "3.0.0",
+  "tag": "v3.0.0",
   "files": {
     "GeoSmart-macOS.zip": {
-      "sha256": "197044bb0571d17ae5901c940d4a3f07189d77eaf4a84975f9c87cecd5fef3d7",
-      "bytes": 7625654
+      "sha256": "7d30272e84e1f5e0ee13894cdace6a6619a0e46a17097024dfb8b7414ae06f75",
+      "bytes": 1716238
     },
     "GeoSmart-Windows.zip": {
-      "sha256": "8747cdeeb8e4b6ddca9f3a10a4427636589f0b9ff4a695b323359452119a26c6",
-      "bytes": 7421186
+      "sha256": "e1ab01ffe3749b19e115ba7a7c25510aa73ab0be204ae7ce0a949fe8da12177a",
+      "bytes": 1670443
     }
   }
 }
