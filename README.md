@@ -38,7 +38,7 @@ The full history is in [CHANGELOG.md](CHANGELOG.md).
 
 You need GeoGebra Classic 6 and one of: a ChatGPT plan, or an API key from [Anthropic](https://console.anthropic.com/settings/keys), [OpenAI](https://platform.openai.com/api-keys) or [Google AI Studio](https://aistudio.google.com/apikey).
 
-**One command.** It downloads the latest release and runs the patcher. Read [install.sh](https://gs.lou15.com/install.sh) or [install.ps1](https://gs.lou15.com/install.ps1) first if you like.
+**One command.** It downloads the current release, checks its SHA-256 against the value pinned on the site, and only then runs the patcher. Read [install.sh](https://gs.lou15.com/install.sh) or [install.ps1](https://gs.lou15.com/install.ps1) first if you like.
 
 ```bash
 curl -fsSL https://gs.lou15.com | bash        # macOS, in Terminal
@@ -168,9 +168,12 @@ The API call runs in the main process because GeoGebra's page blocks requests to
 | `src/renderer/geosmart-ext.js`, `geosmart-ext.css` | New in 3: page-side extension tools and on-canvas features. |
 | `patcher/patch.js` | Cross-platform apply / restore / status. |
 | `patch.sh`, `patch.ps1` | macOS and Windows front ends. |
-| `release.sh` | Builds the two release zips with dependencies included. |
-| `tools/` | `mock-api.mjs` (fake provider APIs) and `cdp.mjs` (drives the hidden app). |
-| `vendor/` | Runtime dependencies: the Anthropic SDK and KaTeX. `vendor/package.json` holds the version number. |
+| `src/geosmart/host-tools.js`, `compute.js`, `compute-worker.js`, `toolkit.js` | New in 3: the main-process tools (plan, questions, answer card, checks) and the `compute` sandbox. |
+| `src/geosmart/history.js`, `retry.js` | New in 3: keeps long conversations small and retries temporary provider errors. |
+| `src/geosmart/playbooks/` | New in 3: twelve maths guides the AI loads on demand, each recipe checked in GeoGebra. |
+| `release.sh` | Builds the two release zips with only the files that run, plus `SHA256SUMS` and `release.json`. `./release.sh pin` pins a published release for the site. |
+| `tools/` | `mock-api.mjs` (fake provider APIs), `cdp.mjs` (drives the hidden app), `core-test-*.{mjs,cjs}` (main-process suites), `ext-check.js` (extension tools in the app), `playbook-check.js` (runs every playbook recipe), `eval/` (maths evaluation suite). |
+| `vendor/` | Runtime dependencies: the Anthropic SDK, KaTeX and math.js. Only the files that run are shipped. `vendor/package.json` holds the version number. |
 | `site/` | gs.lou15.com: a Cloudflare Worker that serves the page to browsers and the setup script to `curl` and PowerShell. |
 
 ### The three-part contract
@@ -209,16 +212,18 @@ node tools/cdp.mjs 9334 'GeoSmart.ask("draw y=2x+1", null)'
 - `GEOSMART_OPENAI_BASE_URL`, `GEOSMART_GEMINI_BASE_URL` and `GEOSMART_CHATGPT_AUTH_URL` point the other providers at the mock. `GEOSMART_TEST_KEY_OPENAI` and `GEOSMART_TEST_KEY_GEMINI` set their test keys.
 - `GEOSMART_MEMORY_SECRETS=1` keeps test secrets in memory, never in the real Keychain.
 - `GEOSMART_FORCE_SAFESTORAGE=1` exercises the Windows key storage on a Mac.
+- All of these test switches only work together with `GEOSMART_HEADLESS=1`. A normal install ignores them.
 - Run one hidden test app at a time on a machine.
 - Kill test instances with `pkill -9`: a normal quit waits on GeoGebra's hidden "save changes?" prompt.
 
 ### Release steps
 
-1. Set the new version in `vendor/package.json`. `release.sh` reads it from there.
-2. Add the version to `CHANGELOG.md`.
-3. Run `./release.sh`. It builds `dist/GeoSmart-macOS.zip` and `dist/GeoSmart-Windows.zip`, each with everything needed (no Node or npm on the user's side).
-4. Create a GitHub release tagged `vX.Y.Z` and attach both zips under exactly those names. The setup scripts download `releases/latest/download/GeoSmart-macOS.zip` and `GeoSmart-Windows.zip`.
-5. Deploy the site when it changed: `cd site && npx wrangler@4 deploy`.
+1. Set the new version in `vendor/package.json` and add it to `CHANGELOG.md`. Commit.
+2. Run `./release.sh`. It builds `dist/GeoSmart-macOS.zip`, `dist/GeoSmart-Windows.zip`, `dist/SHA256SUMS` and `dist/release.json`. Upload exactly these files; a rebuild changes the hashes.
+3. `gh release create vX.Y.Z --repo Louistuis/geosmart dist/GeoSmart-macOS.zip dist/GeoSmart-Windows.zip dist/SHA256SUMS` (published, not a draft).
+4. `./release.sh pin` checks GitHub's hashes and sizes for that release and writes `site/scripts/release.json`. Commit it; never edit it by hand. Until this step the site keeps installing the previous version.
+5. `cd site && npx wrangler@4 deploy`. The setup scripts the site serves download `releases/download/vX.Y.Z/...` and refuse to run if the SHA-256 does not match.
+6. Check: `curl -fsSL https://gs.lou15.com | grep -E "VERSION=|SHA256="` shows the new version.
 
 ## Limits and honest caveats
 
@@ -233,6 +238,6 @@ node tools/cdp.mjs 9334 'GeoSmart.ask("draw y=2x+1", null)'
 
 ## License
 
-MIT for the code in this repository (see `LICENSE`). Made by Louis Nordbø. Bundled dependencies keep their own licenses (Anthropic SDK and KaTeX are MIT).
+MIT for the code in this repository (see `LICENSE`). Made by Louis Nordbø. Bundled dependencies keep their own licenses: the Anthropic SDK and KaTeX are MIT, math.js is Apache-2.0, and the libraries built into math.js are MIT. Their license files ship with GeoSmart.
 
 GeoSmart is unofficial and not affiliated with or endorsed by GeoGebra GmbH. GeoGebra® is a registered trademark of GeoGebra GmbH, and GeoGebra is licensed separately by GeoGebra GmbH. Claude is made by Anthropic, ChatGPT by OpenAI and Gemini by Google; GeoSmart is not affiliated with them.
