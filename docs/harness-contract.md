@@ -52,3 +52,10 @@ One hidden test app at a time on this machine. Take the lock, build, run, kill, 
 - Test switches (`GEOSMART_DEBUG_PORT`, `GEOSMART_TEST_KEY*`, `GEOSMART_*BASE_URL`, `GEOSMART_CHATGPT_AUTH_URL`, `GEOSMART_FORCE_SAFESTORAGE`, `GEOSMART_MEMORY_SECRETS`, `GEOSMART_SHOT_DIR`, `GEOSMART_TEST_STORE`) only count when `GEOSMART_HEADLESS=1`.
 - The GeoGebra window only navigates to its own `app:` page and local `file:` pages (the hidden app showed `location.protocol` is `app:`); https links (navigation or `window.open`) go to the browser, everything else is denied (`guardNavigation`). Not run in the real app yet.
 - Not built yet (audit F-01, F-02): sender-frame origin checks on `geosmart:*` IPC and `geosmart:settingsOpen(bool)`.
+## Extension notes
+
+- Tools in `src/geosmart/ext-tools.js` (24). Read: find_objects, dependency_graph, checkpoint, evaluate, cas_batch, sample_function, analyze_function, prove, fit_data, solve_ode, read_cells, read_cas, view_state, construction_protocol, user_activity. Edit: build, restore_checkpoint, set_properties, add_control, place_text, set_script, animate, write_cells, protocol_step.
+- `window.GeoSmartExt.context()` returns one short paragraph (user selection, what the user changed since the last AI turn, active tool) for the panel or CORE to add to a turn's context. Turn start and end are detected from `runTool('__begin')` and `runTool('__end')`.
+- Dropped for now: export_view, filmstrip, highlight, wait_for_user. Their page code is still in `geosmart-ext.js` but has no schema: in the hidden app export_view and highlight kept the renderer at 100% CPU and froze the page. Not debugged yet.
+- set_script cannot remove a script (GeoGebra's XML merge keeps the old one), so an empty script is refused.
+- Regression check: with the hidden app on port P, `node tools/cdp.mjs P @tools/ext-check.js`, repeated until it prints the table (it replaces the construction). `localStorage.gsxLast` names the check that ran last if the page hangs.
