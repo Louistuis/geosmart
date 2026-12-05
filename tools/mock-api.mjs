@@ -5,6 +5,7 @@
 // "GS3 ..." scenarios (below) run the same script on every provider.
 import http from 'http';
 import fs from 'fs';
+import crypto from 'crypto';
 const PORT = +process.argv[2] || 8787;
 const LOG = process.argv[3] || '/dev/null';
 const DEMO = process.argv[4] === 'demo';
@@ -16,7 +17,7 @@ function sse(res, events) {
     for (const e of events) res.write(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`);
     res.end();
 }
-const msgStart = (model) => ({ type: 'message_start', message: { id: 'msg_mock', type: 'message', role: 'assistant', model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1200, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } } });
+const msgStart = (model) => ({ type: 'message_start', message: { id: 'msg_mock', type: 'message', role: 'assistant', model, content: [], stop_reason: null, stop_sequence: null, usage: Object.assign({ input_tokens: 1200, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, CUR && CUR.fmt === 'anthropic' ? CUR.usage : {}) } });
 const textBlock = (i, text) => [
     { type: 'content_block_start', index: i, content_block: { type: 'text', text: '' } },
     ...text.match(/.{1,12}/gs).map((t) => ({ type: 'content_block_delta', index: i, delta: { type: 'text_delta', text: t } })),
@@ -29,6 +30,67 @@ const toolBlock = (i, id, name, input) => [
 ];
 const end = (reason, out) => [{ type: 'message_delta', delta: { stop_reason: reason, stop_sequence: null }, usage: { output_tokens: out } }, { type: 'message_stop' }];
 
+
+// ---------- prompt cache simulation ----------
+// Anthropic: prefix hashes at cache_control breakpoints, 20-block lookback,
+// like the real cache. OpenAI and Gemini: the common prefix with the previous
+// request of the same conversation. Tokens are characters / 4.
+const stripCC = (o) => Array.isArray(o) ? o.map(stripCC) : o && typeof o === 'object' ? Object.fromEntries(Object.entries(o).filter(([k]) => k !== 'cache_control').map(([k, v]) => [k, stripCC(v)])) : o;
+const tok = (chars) => Math.ceil(chars / 4);
+const A_STORE = new Set();
+const PREV = new Map(); // conversation key -> normalized items of the previous request
+let CUR = null;         // { fmt, usage, info } for the request being answered
+function changedAt(key, items) {
+    const prev = PREV.get(key);
+    PREV.set(key, items);
+    if (!prev) return null;
+    for (let i = 0; i < Math.min(prev.length, items.length); i++) if (prev[i] !== items[i]) return i;
+    return null;
+}
+function anthropicCache(j) {
+    const problems = [];
+    const blocks = [];
+    j.tools.forEach((t, i) => { blocks.push({ v: t }); if (t.cache_control && i !== j.tools.length - 1) problems.push('cache_control on a tool that is not the last'); });
+    if (!j.tools.length || !j.tools[j.tools.length - 1].cache_control) problems.push('last tool not cached');
+    if (!Array.isArray(j.system) || !j.system.length || !j.system[j.system.length - 1].cache_control) problems.push('system not cached');
+    for (const b of Array.isArray(j.system) ? j.system : [{ type: 'text', text: j.system }]) blocks.push({ v: b });
+    j.messages.forEach((m) => (typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : m.content).forEach((b) => {
+        if (b.cache_control && /thinking/.test(b.type)) problems.push('cache_control on a thinking block');
+        blocks.push({ v: b });
+    }));
+    const marked = (m) => Array.isArray(m.content) && m.content.some((b) => b.cache_control);
+    const last = j.messages.length - 1;
+    if (!marked(j.messages[last])) problems.push('last message not cached');
+    let prev = last - 1; while (prev >= 0 && j.messages[prev].role !== 'user') prev--;
+    if (prev >= 0 && !marked(j.messages[prev])) problems.push('previous request end not cached');
+    const bps = blocks.map((b, i) => (b.v.cache_control ? i : -1)).filter((i) => i >= 0);
+    if (bps.length > 4) problems.push(`A maximum of 4 blocks with cache_control may be provided. Found ${bps.length}.`);
+    let h = '';
+    const hashes = blocks.map((b) => (h = crypto.createHash('sha1').update(h + JSON.stringify(stripCC(b.v))).digest('hex')));
+    const sizes = blocks.map((b) => JSON.stringify(stripCC(b.v)).length);
+    const upTo = (i) => sizes.slice(0, i + 1).reduce((a, x) => a + x, 0);
+    let hit = -1;
+    for (const bp of bps) for (let k = bp; k >= Math.max(0, bp - 20); k--) if (A_STORE.has(hashes[k])) { hit = Math.max(hit, k); break; }
+    const lastBp = bps.length ? bps[bps.length - 1] : -1;
+    const read = hit >= 0 ? tok(upTo(hit)) : 0;
+    const write = lastBp > hit ? tok(upTo(lastBp)) - read : 0;
+    const input = tok(upTo(blocks.length - 1)) - read - write;
+    for (const bp of bps) A_STORE.add(hashes[bp]);
+    const items = j.messages.map((m) => JSON.stringify(stripCC(m)));
+    const at = changedAt('anthropic:' + items[0], items);
+    return { problems, usage: { input_tokens: input, cache_read_input_tokens: read, cache_creation_input_tokens: write }, info: { read, write, input, bps: bps.length, changedAt: at } };
+}
+function prefixCache(key, items, minTokens, step) {
+    const prev = PREV.get(key);
+    let common = 0;
+    if (prev) while (common < Math.min(prev.length, items.length) && prev[common] === items[common]) common++;
+    const at = changedAt(key, items);
+    const total = tok(items.reduce((a, x) => a + x.length, 0));
+    let cached = tok(items.slice(0, common).reduce((a, x) => a + x.length, 0));
+    if (cached < minTokens) cached = 0;
+    if (step) cached -= cached % step;
+    return { total, cached, changedAt: at };
+}
 
 // ---------- GeoSmart 3 scenarios, one script for every provider ----------
 // The latest user message picks one: "GS3 host", "GS3 parallel", "GS3 playbook",
@@ -46,8 +108,8 @@ const SCEN = {
         [['cas', { expression: 'Factor(x^2-1)' }], ['cas', { expression: 'Expand((x+2)^2)' }], ['inspect_object', { name: 'f' }], ['cas', { expression: 'Solve(3x=12)' }]],
     ],
     playbook: [[['playbook', { id: 'cas' }], ['playbook', { id: 'norway' }]]],
-    // Six steps, each a screenshot and a 20 000 character result.
-    long: Array.from({ length: 6 }, (_, i) => [['look', {}], ['compute', { code: `"${'abcdef'[i]}".repeat(20000)` }]]),
+    // Ten steps, each a screenshot and a 20 000 character result.
+    long: Array.from({ length: 10 }, (_, i) => [['look', {}], ['compute', { code: `"${'abcdefghij'[i]}".repeat(20000)` }]]),
     flaky: [[['compute', { code: '6*7' }]]],
     down: [[['compute', { code: '1' }]]],
 };
@@ -137,7 +199,7 @@ function scenario(fmt, j, res, extra) {
     const q = PARSE[fmt](j);
     const name = scenarioOf(q.text);
     if (!name) return false;
-    fs.appendFileSync(LOG, JSON.stringify({ scenario: name, fmt, plan: !!(extra && extra.plan), step: q.step, ...q.stats }) + '\n');
+    fs.appendFileSync(LOG, JSON.stringify({ scenario: name, fmt, plan: !!(extra && extra.plan), step: q.step, ...q.stats, cache: CUR && CUR.fmt === fmt ? CUR.info : null }) + '\n');
     // Transient failures: "flaky" fails twice per conversation start, "down" always.
     const fail = name === 'down' || (name === 'flaky' && q.step === 0 && (FLAKY[fmt] = (FLAKY[fmt] || 0) + 1) % 3 !== 0);
     if (fail) {
@@ -175,15 +237,16 @@ function scenario(fmt, j, res, extra) {
                 output.push(item);
             }
         }
-        ev.push({ type: 'response.completed', response: { status: 'completed', output, usage: { input_tokens: 1000, input_tokens_details: { cached_tokens: 0 }, output_tokens: 50 } } });
+        ev.push({ type: 'response.completed', response: { status: 'completed', output, usage: CUR && CUR.fmt === 'openai' ? CUR.usage : { input_tokens: 1000, input_tokens_details: { cached_tokens: 0 }, output_tokens: 50 } } });
         res.writeHead(200, { 'content-type': 'text/event-stream' });
         for (const e of ev) res.write(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`);
         return res.end(), true;
     }
     const cand = (parts, finishReason) => ({ candidates: [{ content: { role: 'model', parts }, ...(finishReason ? { finishReason } : {}) }] });
+    const um = CUR && CUR.fmt === 'gemini' ? CUR.usage : { promptTokenCount: 900, candidatesTokenCount: 30 };
     const chunks = text
-        ? [cand([{ text }]), { ...cand([{ text: '' }], 'STOP'), usageMetadata: { promptTokenCount: 900, candidatesTokenCount: 30 } }]
-        : [{ ...cand(calls.map((c, i) => Object.assign({ functionCall: { id: 'g_' + c.id, name: c.name, args: c.input } }, i === 0 ? { thoughtSignature: 'SIG-' + c.id } : {})), 'STOP'), usageMetadata: { promptTokenCount: 900, candidatesTokenCount: 30 } }];
+        ? [cand([{ text }]), { ...cand([{ text: '' }], 'STOP'), usageMetadata: um }]
+        : [{ ...cand(calls.map((c, i) => Object.assign({ functionCall: { id: 'g_' + c.id, name: c.name, args: c.input } }, i === 0 ? { thoughtSignature: 'SIG-' + c.id } : {})), 'STOP'), usageMetadata: um }];
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     for (const c of chunks) res.write('data: ' + JSON.stringify(c) + '\n\n');
     return res.end(), true;
@@ -193,6 +256,7 @@ http.createServer((req, res) => {
     let body = '';
     req.on('data', (d) => { body += d; });
     req.on('end', async () => {
+        CUR = null;
         // ---------- OpenAI Responses + Sign in with ChatGPT mock ----------
         const bearer = (req.headers.authorization || '').replace(/^Bearer /, '');
         if (req.url.startsWith('/api/accounts/authorize')) {
@@ -236,7 +300,17 @@ http.createServer((req, res) => {
             if (rs.some((r) => !r.encrypted_content)) problems.push('reasoning without encrypted_content');
             const outs = j.input.filter((i) => i.type === 'function_call_output');
             fs.appendFileSync(LOG, JSON.stringify({ openai: j.model, plan, effort: j.reasoning, n: j.input.length, problems, outs: outs.map((o) => typeof o.output === 'string' ? 'text' : o.output.map((c) => c.type).join('+')) }) + '\n');
+            if (!/^geosmart-[0-9a-f-]{36}$/.test(j.prompt_cache_key || '')) problems.push('prompt_cache_key missing');
+            const front = JSON.stringify([j.input[0], j.tools, j.reasoning, j.include]);
+            const fk = 'openai-front:' + j.prompt_cache_key;
+            if (PREV.has(fk) && PREV.get(fk)[0] !== front) problems.push('request front changed within a conversation');
+            PREV.set(fk, [front]);
             if (problems.length) { res.writeHead(400, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: { message: problems.join('; ') } })); }
+            {
+                const items = [JSON.stringify(j.input[0]), JSON.stringify(j.tools)].concat(j.input.slice(1).map((x) => JSON.stringify(x)));
+                const c = prefixCache('openai:' + j.prompt_cache_key, items, 1024, 128);
+                CUR = { fmt: 'openai', usage: { input_tokens: c.total, input_tokens_details: { cached_tokens: c.cached }, output_tokens: 50 }, info: { total: c.total, cached: c.cached, changedAt: c.changedAt } };
+            }
             if (scenario('openai', j, res, { plan })) return;
             const ev = []; const add = (o) => ev.push(o);
             const nCalls = outs.length;
@@ -280,6 +354,11 @@ http.createServer((req, res) => {
                 const fc = c.parts.find((p) => p.functionCall);
                 if (fc && !fc.thoughtSignature) { res.writeHead(400, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: { code: 400, message: 'Function call is missing a thought_signature' } })); }
             }
+            {
+                const items = [JSON.stringify(j.systemInstruction), JSON.stringify(j.tools)].concat(j.contents.map((x) => JSON.stringify(x)));
+                const c = prefixCache('gemini:' + id + ':' + items[2], items, 1024, 0);
+                CUR = { fmt: 'gemini', usage: { promptTokenCount: c.total, cachedContentTokenCount: c.cached, candidatesTokenCount: 30 }, info: { total: c.total, cached: c.cached, changedAt: c.changedAt } };
+            }
             if (scenario('gemini', j, res)) return;
             if (!fr.length) {
                 return send([
@@ -312,6 +391,12 @@ http.createServer((req, res) => {
         const results = Array.isArray(last.content) ? last.content.filter((b) => b.type === 'tool_result') : [];
         const turn = j.messages.filter((m) => m.role === 'assistant').length; // assistants so far in this conversation
         const evs = [msgStart(j.model)];
+        {
+            const c = anthropicCache(j);
+            fs.appendFileSync(LOG, JSON.stringify({ anthropicCache: c.info, problems: c.problems }) + '\n');
+            if (c.problems.length) { res.writeHead(400, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: c.problems.join('; ') } })); }
+            CUR = { fmt: 'anthropic', usage: c.usage, info: c.info };
+        }
         if (scenario('anthropic', j, res)) return;
         if (DEMO) {
             if (results.length === 0) {

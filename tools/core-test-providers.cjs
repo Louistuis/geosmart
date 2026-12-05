@@ -122,14 +122,32 @@ const mock = spawn(process.execPath, [path.join(ROOT, 'tools/mock-api.mjs'), POR
         ok(P('playbook: text reached the model'), /# CAS: solving/.test(finalText()) && /# Norw/i.test(finalText()), finalText());
         ok(P('playbook: label'), by('tool-start').some((x) => x.name === 'playbook' && x.label === 'Reading the playbook: CAS' && x.kind === 'read'), by('tool-start'));
 
-        // Long run: 6 screenshots and 6 big results.
+        // Long run: 10 steps, each a screenshot and a 20 000 character result.
         fs.writeFileSync(LOG, '');
-        end = await ask('GS3 long', 30000);
+        end = await ask('GS3 long', 40000);
         ok(P('long: run done'), end.type === 'done', events.filter((x) => !['text', 'thinking'].includes(x.type)));
         const st = /STATS images=(\d+) max=(\d+) trimmed=(\d+) pairs=(\S+)/.exec(finalText()) || [];
-        ok(P('long: final request has at most 2 images, pairs intact, old results trimmed'), st[1] === '2' && st[4] === 'ok' && +st[3] >= 4 && +st[2] === 20000, finalText());
+        ok(P('long: final request has 2 images, pairs intact, old results trimmed'), st[1] === '2' && st[4] === 'ok' && +st[3] === 8 && +st[2] === 20000, finalText());
         const reqs = logLines().filter((x) => x.scenario === 'long');
-        ok(P('long: every request kept <= 2 images and every call paired'), reqs.length === 7 && reqs.every((x) => x.images <= 2 && x.pairs === 'ok'), reqs);
+        ok(P('long: 11 requests, every one kept <= 6 images and every call paired'), reqs.length === 11 && reqs.every((x) => x.images <= 6 && x.pairs === 'ok'), reqs.map((x) => [x.images, x.pairs]));
+        // Compaction epochs: old content changes only twice, both times down to 2 images.
+        const epochs = reqs.map((x, i) => (x.cache && x.cache.changedAt != null ? i : -1)).filter((i) => i >= 0);
+        ok(P('long: old content changed in only 2 of 11 requests'), epochs.join() === '6,10' && epochs.every((i) => reqs[i].images === 2), { epochs, images: reqs.map((x) => x.images) });
+        const c = reqs.map((x) => x.cache);
+        const sum = (f) => c.reduce((a, x) => a + f(x), 0);
+        const u = end.usage || {};
+        if (pid === 'anthropic') {
+            ok(P('cache: every request after the first reads the cache'), c.slice(1).every((x) => x.read > 0), c);
+            ok(P('cache: between epochs a step reads everything the step before wrote'), c.every((x, i) => i === 0 || epochs.includes(i) || x.read >= c[i - 1].read + c[i - 1].write), c.map((x) => [x.read, x.write]));
+            ok(P('cache: 4 breakpoints once the conversation has history'), c.slice(1).every((x) => x.bps === 4) && c[0].bps === 3, c.map((x) => x.bps));
+            ok(P('usage: input, cache read and cache write match what was billed'), u.cacheRead === sum((x) => x.read) && u.cacheWrite === sum((x) => x.write) && u.input === sum((x) => x.input), { u, read: sum((x) => x.read), write: sum((x) => x.write), input: sum((x) => x.input) });
+            console.log(`   [${pid}] 10-step run: read ${sum((x) => x.read)}, written ${sum((x) => x.write)}, uncached ${sum((x) => x.input)} tokens`);
+        } else {
+            const slack = pid === 'gemini' ? 0 : 128;
+            ok(P('cache: between epochs a step reuses the whole previous request'), c.every((x, i) => i === 0 || epochs.includes(i) || x.cached >= c[i - 1].total - slack), c.map((x) => [x.cached, x.total]));
+            ok(P('usage: cached input counted once'), u.cacheRead === sum((x) => x.cached) && u.input === sum((x) => x.total - x.cached) && !u.cacheWrite, { u, cached: sum((x) => x.cached), total: sum((x) => x.total) });
+            console.log(`   [${pid}] 10-step run: cached ${sum((x) => x.cached)} of ${sum((x) => x.total)} input tokens`);
+        }
 
         // Passing errors: fails twice, then works.
         end = await ask('GS3 flaky', 30000);

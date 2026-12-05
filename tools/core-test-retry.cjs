@@ -114,6 +114,24 @@ const hdr = (o) => new Headers(o);
     ok('unknown format is a no-op', JSON.stringify(H.compact('nope', [1])) === '{"images":0,"trimmed":0,"due":false}');
     ok('formatOf', H.formatOf('chatgpt') === 'openai' && H.formatOf('anthropic') === 'anthropic' && H.formatOf('gemini') === 'gemini');
 
+    // ---- Claude cache markers go on copies, never on thinking blocks
+    const CM = require(path.join(ROOT, 'src/geosmart/providers/anthropic.js'))._cachedMessages;
+    const hist = [
+        { role: 'user', content: [{ type: 'text', text: '<context>x</context>' }, { type: 'text', text: 'q1' }] },
+        { role: 'assistant', content: [{ type: 'thinking', thinking: 't', signature: 's' }, { type: 'tool_use', id: 'a', name: 'cas', input: {} }] },
+        { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'a', content: 'r' }] },
+        { role: 'assistant', content: [{ type: 'text', text: 'done' }] },
+        { role: 'user', content: [{ type: 'text', text: 'q2' }] },
+    ];
+    const snap = JSON.stringify(hist);
+    const req = CM(hist);
+    const marks = req.map((m, i) => m.content.map((b, j) => (b.cache_control ? i + ':' + j : null)).filter(Boolean)).flat();
+    ok('cache markers: last message and the previous request end, nothing else', marks.join() === '2:0,4:0', marks);
+    ok('cache markers: the stored history is untouched', JSON.stringify(hist) === snap);
+    const paused = CM([hist[0], { role: 'assistant', content: [{ type: 'text', text: 'a' }, { type: 'thinking', thinking: 't', signature: 's' }] }]);
+    ok('cache markers: never on a thinking block', paused[1].content[0].cache_control && !paused[1].content[1].cache_control && paused[0].content[1].cache_control, paused);
+    ok('cache markers: one message, one marker', CM([hist[0]])[0].content.filter((b) => b.cache_control).length === 1 && CM([]).length === 0);
+
     console.log(`${pass} passed, ${fail} failed`);
     process.exit(fail ? 1 : 0);
 })().catch((err) => { console.log('CRASH', err); process.exit(1); });
