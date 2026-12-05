@@ -1185,13 +1185,20 @@
     // ---------- conversation rendering ----------
     // The thread follows new content until the user scrolls up, and follows
     // again once they are back at the bottom.
-    let stick = true, lastTop = 0;
+    let stick = true, lastTop = 0, followUp = 0;
     function scrollDown(force) {
         const t = ui.thread;
         if (force) stick = true;
         if (!stick) return;
         t.scrollTop = t.scrollHeight;
         lastTop = t.scrollTop;
+        // Cards and math can still grow in the next frame; follow them once more.
+        if (!followUp) followUp = requestAnimationFrame(() => {
+            followUp = 0;
+            if (!stick) return;
+            t.scrollTop = t.scrollHeight;
+            lastTop = t.scrollTop;
+        });
     }
     // One question and the reply being written under it.
     function beginTurn(text, target) {
