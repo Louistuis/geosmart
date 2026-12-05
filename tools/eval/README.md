@@ -4,7 +4,7 @@ Measures how well GeoSmart answers maths questions, from R1/R2 exam level to har
 
 | File | What it is |
 |---|---|
-| `tasks.json` | The tasks. 56 so far (target 80+), all with a double-checked key. |
+| `tasks.json` | The tasks. 65 so far (target 80+), all with a double-checked key. |
 | `check.mjs` | Decides pass or fail for one answer. Pure Node. |
 | `check.test.mjs` | Unit tests for the checker: `node tools/eval/check.test.mjs` (45/45 pass). |
 | `verify/key_node.mjs`, `verify/key_py.py` | Two independent derivations of every key (Node BigInt, Python fractions/decimal). |
@@ -14,7 +14,7 @@ Measures how well GeoSmart answers maths questions, from R1/R2 exam level to har
 ## Check the key
 
 ```bash
-node tools/eval/verify/compare.mjs   # "56 ok, 0 bad"
+node tools/eval/verify/compare.mjs   # "65 ok, 0 bad"
 node tools/eval/check.test.mjs
 ```
 

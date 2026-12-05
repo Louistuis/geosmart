@@ -207,4 +207,23 @@ sa = sum(D(-1)**n / (D(3)**n * (2*n + 1)) for n in range(150))
 out['series-arctan'] = 'sqrt(3)*pi/6' if abs(sa - D(3).sqrt() * pi_d / 6) < D('1e-60') else 'MISMATCH'
 out['conic-hyperbola'] = str(2 * math.isqrt(16 + 9))
 out['nt-gcd-mersenne'] = str(2**math.gcd(120, 84) - 1)
+
+# ----- batch 5 -----
+h_ = F(1, 10**9); m_ = ((1 + h_)**2 - 1) / h_   # difference quotient, then round to the nearest integer slope
+m_ = round(m_); out['construct-tangent'] = [str(m_), str(1 - m_ * 1)]
+# r1-limit: Taylor series 1 - cos x = x^2/2 - x^4/24 ..., leading coefficient
+out['r1-limit'] = S(F(1, factorial(2)))
+out['hp-sqrt2-sqrt3-30'] = trunc(D(2).sqrt() + D(3).sqrt(), 30)
+out['comb-subsets-mod5'] = str((2**20 + 4 * 16) // 5)
+sick, healthy = 100, 9900
+out['prob-bayes'] = S(F(sick * 99 // 100, sick * 99 // 100 + healthy * 5 // 100))
+# calc-min-dist: d^2 = x^4 - 5x^2 + 9, critical point x^2 = 5/2
+x2 = F(5, 2); d2 = x2 * x2 - 5 * x2 + 9
+out['calc-min-dist'] = 'sqrt(11)/2' if d2 == F(11, 4) else 'MISMATCH'
+out['vec-cos'] = S(F(1*2 + 2*(-1) + 2*2, 9))
+out['int-improper'] = S(F(factorial(3), 2**4))
+# nt-order: period of the decimal expansion of 1/97 by long division
+seen, r, k = {}, 1, 0
+while r not in seen: seen[r] = k; r = (r * 10) % 97; k += 1
+out['nt-order'] = str(k - seen[r])
 print(json.dumps(out, indent=1))

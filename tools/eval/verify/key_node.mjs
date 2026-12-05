@@ -135,4 +135,15 @@ out['hp-ln2-40'] = fixedStr(lnFixed([2n, 1n]), P, 40);
 { let s = 0; for (let n = 0; n < 60; n++) s += (-1) ** n / (3 ** n * (2 * n + 1)); out['series-arctan'] = Math.abs(s - Math.sqrt(3) * Math.PI / 6) < 1e-14 ? 'sqrt(3)*pi/6' : 'MISMATCH'; }
 out['conic-hyperbola'] = (2n * isqrt(16n + 9n)).toString();
 { let a = 2n ** 120n - 1n, b = 2n ** 84n - 1n; while (b) [a, b] = [b, a % b]; out['nt-gcd-mersenne'] = a.toString(); }
+
+// ----- batch 5 -----
+{ const m = R(2n * 1n), b = sub(R(1n), m); out['construct-tangent'] = [S(m), S(b)]; }
+{ const x = 1e-4; out['r1-limit'] = Math.abs((1 - Math.cos(x)) / (x * x) - 0.5) < 1e-6 ? '1/2' : 'MISMATCH'; }
+out['hp-sqrt2-sqrt3-30'] = fixedStr(isqrt(2n * 10n ** 120n) + isqrt(3n * 10n ** 120n), 60, 30);
+{ let c = [1n, 0n, 0n, 0n, 0n]; for (let k = 1; k <= 20; k++) { const n = c.slice(); for (let r = 0; r < 5; r++) n[(r + k) % 5] += c[r]; c = n; } out['comb-subsets-mod5'] = c[0].toString(); }
+{ const p = R(1n, 100n), se = R(99n, 100n), fp = R(5n, 100n); const pos = add(mul(p, se), mul(sub(R(1n), p), fp)); out['prob-bayes'] = S(div(mul(p, se), pos)); }
+{ let lo = 0, hi = 3; const g = (x) => x * x + (x * x - 3) ** 2; for (let i = 0; i < 200; i++) { const a = lo + (hi - lo) / 3, b = hi - (hi - lo) / 3; if (g(a) < g(b)) hi = b; else lo = a; } out['calc-min-dist'] = Math.abs(Math.sqrt(g(lo)) - Math.sqrt(11) / 2) < 1e-9 ? 'sqrt(11)/2' : 'MISMATCH'; }
+{ const u = [1n, 2n, 2n], v = [2n, -1n, 2n]; const d = u.reduce((s, x, i) => s + x * v[i], 0n); out['vec-cos'] = S(R(d, isqrt(u.reduce((s, x) => s + x * x, 0n)) * isqrt(v.reduce((s, x) => s + x * x, 0n)))); }
+{ const f = (x) => x ** 3 * Math.exp(-2 * x); const n = 20000, a = 0, b = 40, h = (b - a) / n; let s = f(a) + f(b); for (let i = 1; i < n; i++) s += (i % 2 ? 4 : 2) * f(a + i * h); out['int-improper'] = Math.abs((s * h) / 3 - 0.375) < 1e-10 ? '3/8' : 'MISMATCH'; }
+{ let k = 1, x = 10 % 97; while (x !== 1) { x = (x * 10) % 97; k++; } out['nt-order'] = String(k); }
 console.log(JSON.stringify(out, null, 1));
