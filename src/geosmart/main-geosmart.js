@@ -21,6 +21,9 @@ for (const id of ['openai', 'chatgpt', 'gemini']) {
 const ALL_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const DEFAULTS = { provider: 'anthropic', model: 'opus', models: {}, effort: 'medium', showThinking: true, allowEdits: true, theme: 'auto' };
 const MAX_STEPS = 40;
+// Tools that live in the page-side extension file (see docs/harness-contract.md).
+let EXT = { read: [], edit: [], prompt: '' };
+try { EXT = Object.assign(EXT, require('./ext-tools.js')); } catch (e) { console.error('GeoSmart ext tools', e); }
 
 // ---------- settings ----------
 let store = null;
@@ -28,7 +31,7 @@ function settingsStore() {
     if (!store) {
         const Config = require('electron-store');
         // Hidden test runs get their own file so they never change the real settings.
-        store = new Config({ name: headless ? 'geosmart-test' : 'geosmart' });
+        store = new Config({ name: headless ? (process.env.GEOSMART_TEST_STORE || 'geosmart-test') : 'geosmart' });
     }
     return store;
 }
@@ -386,7 +389,7 @@ async function runAgent(wc, runId, userText, context) {
     if (!P.needsKey && P.available && !(await P.available()).ok) { send(wc, runId, 'needs-key', { provider: P.name, signIn: true }); return; }
     if (s.provider !== P.id) { s.messages = []; s.turns = []; s.extra = {}; s.provider = P.id; }
 
-    const tools = settings.allowEdits ? READ_TOOLS.concat(EDIT_TOOLS) : READ_TOOLS.slice();
+    const tools = settings.allowEdits ? READ_TOOLS.concat(EXT.read, EDIT_TOOLS, EXT.edit) : READ_TOOLS.concat(EXT.read);
     const controller = new AbortController();
     s.abort = controller;
     s.running = true;
@@ -400,12 +403,12 @@ async function runAgent(wc, runId, userText, context) {
         await runToolInRenderer(wc, '__begin', {});
         if (P.runTurn) {
             // Providers that run their own agent loop (Codex) call back into our tools.
-            await P.runTurn({ text: userText, context, settings, tools, system: SYSTEM_PROMPT, hist: s.messages, extra: s.extra, signal: controller.signal, emit, usage,
+            await P.runTurn({ text: userText, context, settings, tools, system: SYSTEM_PROMPT + (EXT.prompt ? '\n\n' + EXT.prompt : ''), hist: s.messages, extra: s.extra, signal: controller.signal, emit, usage,
                 runTool: (call) => execTool(wc, runId, tools, call, state) });
         } else {
             P.pushUser(s.messages, userText, context);
             for (let step = 0; step < MAX_STEPS; step++) {
-                const out = await P.step({ key, settings, tools, system: SYSTEM_PROMPT, hist: s.messages, extra: s.extra, signal: controller.signal, emit, usage });
+                const out = await P.step({ key, settings, tools, system: SYSTEM_PROMPT + (EXT.prompt ? '\n\n' + EXT.prompt : ''), hist: s.messages, extra: s.extra, signal: controller.signal, emit, usage });
                 if (out.stop === 'refusal') { emit('notice', { message: `${P.name} declined this request.` }); break; }
                 if (out.stop === 'continue') continue;
                 if (!out.calls.length) break;

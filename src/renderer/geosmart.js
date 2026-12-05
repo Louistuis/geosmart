@@ -371,7 +371,7 @@
 
     async function runTool(name, input) {
         if (!ready()) return { ok: false, error: 'GeoGebra is still loading.' };
-        const fn = tools[name];
+        const fn = tools[name] || (window.GeoSmartExt && window.GeoSmartExt.tools && window.GeoSmartExt.tools[name]);
         if (!fn) return { ok: false, error: 'Unknown tool ' + name };
         try {
             const r = await fn(input || {});

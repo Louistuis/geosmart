@@ -102,8 +102,8 @@ fs.copyFileSync(path.join(KX, 'katex.min.css'), path.join(H, 'katex.min.css'));
 fs.cpSync(path.join(KX, 'fonts'), path.join(H, 'fonts'), { recursive: true });
 
 // 5. Load the UI in every page, from the pristine HTML each time.
-const TAG = '<link rel="stylesheet" href="geosmart/katex.min.css"><link rel="stylesheet" href="geosmart/geosmart.css">'
-    + '<script src="geosmart/katex.min.js" defer></script><script src="geosmart/geosmart.js" defer></script>\n</head>';
+const TAG = '<link rel="stylesheet" href="geosmart/katex.min.css"><link rel="stylesheet" href="geosmart/geosmart.css"><link rel="stylesheet" href="geosmart/geosmart-ext.css">'
+    + '<script src="geosmart/katex.min.js" defer></script><script src="geosmart/geosmart-ext.js" defer></script><script src="geosmart/geosmart.js" defer></script>\n</head>';
 for (const f of htmlFiles(path.join(BACKUP, 'html'))) {
     const html = fs.readFileSync(path.join(BACKUP, 'html', f), 'utf8');
     if (!html.includes('</head>')) continue;
