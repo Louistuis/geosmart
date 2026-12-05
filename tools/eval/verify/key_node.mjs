@@ -1,0 +1,87 @@
+// Derivation A of the answer key: Node, BigInt rationals and BigInt fixed point.
+// Prints {id: answer} as JSON. Compare with key_py.py using compare.mjs.
+const R = (n, d = 1n) => { n = BigInt(n); d = BigInt(d); if (d < 0n) { n = -n; d = -d; } const g = gcd(n < 0n ? -n : n, d) || 1n; return [n / g, d / g]; };
+function gcd(a, b) { while (b) [a, b] = [b, a % b]; return a; }
+const add = (a, b) => R(a[0] * b[1] + b[0] * a[1], a[1] * b[1]);
+const sub = (a, b) => R(a[0] * b[1] - b[0] * a[1], a[1] * b[1]);
+const mul = (a, b) => R(a[0] * b[0], a[1] * b[1]);
+const div = (a, b) => R(a[0] * b[1], a[1] * b[0]);
+const S = (r) => (r[1] === 1n ? `${r[0]}` : `${r[0]}/${r[1]}`);
+const fact = (n) => { let r = 1n; for (let k = 2n; k <= BigInt(n); k++) r *= k; return r; };
+const binom = (n, k) => fact(n) / (fact(k) * fact(n - k));
+function modpow(b, e, m) { let r = 1n; b %= m; while (e > 0n) { if (e & 1n) r = (r * b) % m; b = (b * b) % m; e >>= 1n; } return r; }
+function isqrt(n) { if (n < 2n) return n; let x = n, y = (x + 1n) / 2n; while (y < x) { x = y; y = (x + n / x) / 2n; } return x; }
+// fixed point with G guard digits, truncated to D digits after the point
+function fixedStr(v, scaleDigits, D) { const s = v.toString().padStart(scaleDigits + 1, '0'); const ip = s.slice(0, s.length - scaleDigits); return ip + '.' + s.slice(s.length - scaleDigits, s.length - scaleDigits + D); }
+const P = 60; const ONE = 10n ** BigInt(P);
+function eFixed() { let s = 0n, t = ONE; for (let k = 1n; t > 0n; k++) { s += t; t /= k; } return s; }
+function arctanInv(x) { x = BigInt(x); let s = 0n, t = ONE / x, k = 1n, sign = 1n; const x2 = x * x; while (t > 0n) { s += sign * (t / k); t /= x2; k += 2n; sign = -sign; } return s; }
+const piFixed = () => 4n * (4n * arctanInv(5) - arctanInv(239));
+function lnFixed(xr) { // ln of rational x>0 via atanh series: ln x = 2 atanh((x-1)/(x+1))
+  const [n, d] = xr; const yn = n - d, yd = n + d; let s = 0n, t = (ONE * yn) / yd, k = 1n;
+  while (t !== 0n) { s += t / k; t = (t * yn * yn) / (yd * yd); k += 2n; } return 2n * s; }
+
+const out = {};
+// r1-stationary: f(x)=x^3-6x^2+9x+1, f'=3x^2-12x+9 -> quadratic formula
+{ const a = 3n, b = -12n, c = 9n; const D = b * b - 4n * a * c; const r = isqrt(D); out['r1-stationary'] = [S(R(-b - r, 2n * a)), S(R(-b + r, 2n * a))]; }
+// r1-dice-sum8
+{ let k = 0n; for (let i = 1; i <= 6; i++) for (let j = 1; j <= 6; j++) if (i + j === 8) k++; out['r1-dice-sum8'] = S(R(k, 36n)); }
+// r1-cross
+{ const a = [2n, -1n, 3n], b = [1n, 4n, -2n]; out['r1-cross'] = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]].map(String); }
+// r1-fence: rectangle against a wall, 60 m fence on three sides, max area: x(60-2x), x=15 -> 450
+{ let best = R(0n); for (let x2 = 0n; x2 <= 120n; x2++) { const x = R(x2, 2n); const A = mul(x, sub(R(60n), mul(R(2n), x))); if (sub(A, best)[0] > 0n) best = A; } out['r1-fence'] = S(best); }
+// r1-atleast-six: 1-(5/6)^4
+{ let q = R(1n); for (let i = 0; i < 4; i++) q = mul(q, R(5n, 6n)); out['r1-atleast-six'] = S(sub(R(1n), q)); }
+// nt-modpow: 7^(10^18) mod 1e9+7
+out['nt-modpow'] = modpow(7n, 10n ** 18n, 1000000007n).toString();
+// nt-digitsum-fact: digit sum of 200!
+out['nt-digitsum-fact'] = String([...fact(200).toString()].reduce((s, c) => s + Number(c), 0));
+// nt-crt: x = 3 mod 7, 5 mod 11, 7 mod 13, smallest positive
+{ let x = 1n; while (!(x % 7n === 3n && x % 11n === 5n && x % 13n === 7n)) x++; out['nt-crt'] = x.toString(); }
+// nt-trailing-zeros: trailing zeros of 1000! in base 10 (count directly)
+{ const s = fact(1000).toString(); out['nt-trailing-zeros'] = String(s.length - s.replace(/0+$/, '').length); }
+// comb-paths: lattice paths (0,0)->(8,6) avoiding (4,3) : C(14,6) - C(7,3)*C(7,3)
+{ // dynamic programming instead of the formula
+  const W = 8, H = 6; const g = Array.from({ length: W + 1 }, () => Array(H + 1).fill(0n));
+  for (let i = 0; i <= W; i++) for (let j = 0; j <= H; j++) { if (i === 4 && j === 3) { g[i][j] = 0n; continue; } if (i === 0 && j === 0) { g[i][j] = 1n; continue; } g[i][j] = (i ? g[i - 1][j] : 0n) + (j ? g[i][j - 1] : 0n); }
+  out['comb-paths'] = g[W][H].toString(); }
+// comb-derange-prob: P(no fixed point) for n=10
+{ let D = [1n, 0n]; for (let n = 2n; n <= 10n; n++) D.push((n - 1n) * (D[Number(n) - 1] + D[Number(n) - 2])); out['comb-derange-prob'] = S(R(D[10], fact(10))); }
+// comb-necklace: binary necklaces of length 12 up to rotation (Burnside by brute force over rotations)
+{ let tot = 0n; for (let r = 0; r < 12; r++) { let fixed = 0n; for (let m = 0; m < 4096; m++) { const rot = ((m << r) | (m >> (12 - r))) & 4095; if (rot === m) fixed++; } tot += fixed; } out['comb-necklace'] = (tot / 12n).toString(); }
+// series-telescope: sum 1/(n(n+2)) n>=1 : limit of exact partial sums S_N = 3/4 - (2N+3)/(2(N+1)(N+2))
+{ let s = R(0n); for (let n = 1n; n <= 200n; n++) s = add(s, R(1n, n * (n + 2n))); const N = 200n; const tail = R(2n * N + 3n, 2n * (N + 1n) * (N + 2n)); out['series-telescope'] = S(add(s, tail)); }
+// hp-sqrt2-40
+out['hp-sqrt2-40'] = fixedStr(isqrt(2n * 10n ** 120n), 60, 40);
+// hp-e-35
+out['hp-e-35'] = fixedStr(eFixed(), P, 35);
+// hp-pi-35
+out['hp-pi-35'] = fixedStr(piFixed(), P, 35);
+// hp-ln3-30
+out['hp-ln3-30'] = fixedStr(lnFixed([3n, 1n]), P, 30);
+// la-det4
+{ const M = [[2, -1, 0, 3], [1, 3, -2, 0], [0, 4, 1, -1], [5, 0, 2, 1]].map((r) => r.map((v) => R(BigInt(v))));
+  let det = R(1n); const A = M.map((r) => r.slice());
+  for (let c = 0; c < 4; c++) { let p = c; while (A[p][c][0] === 0n) p++; if (p !== c) { [A[p], A[c]] = [A[c], A[p]]; det = mul(det, R(-1n)); }
+    det = mul(det, A[c][c]); for (let r = c + 1; r < 4; r++) { const f = div(A[r][c], A[c][c]); for (let k = c; k < 4; k++) A[r][k] = sub(A[r][k], mul(f, A[c][k])); } }
+  out['la-det4'] = S(det); }
+// la-solve3: 2x+y-z=3, x-3y+2z=-1, 4x+2y+5z=7 (Gauss-Jordan with rationals)
+{ const A = [[2, 1, -1, 3], [1, -3, 2, -1], [4, 2, 5, 7]].map((r) => r.map((v) => R(BigInt(v))));
+  for (let c = 0; c < 3; c++) { let p = c; while (A[p][c][0] === 0n) p++; [A[p], A[c]] = [A[c], A[p]]; const piv = A[c][c]; A[c] = A[c].map((v) => div(v, piv));
+    for (let r = 0; r < 3; r++) if (r !== c) { const f = A[r][c]; A[r] = A[r].map((v, k) => sub(v, mul(f, A[c][k]))); } }
+  out['la-solve3'] = A.map((r) => S(r[3])); }
+// geo-circumcentre: A(0,0) B(4,0) C(1,3): intersect perpendicular bisectors x=2 and of AC
+{ // bisector of AB: x = 2. Bisector of AC: points equidistant from A and C: x*1 + y*3 = (1+9)/2
+  const x = R(2n); const y = div(sub(R(5n), x), R(3n)); out['geo-circumcentre'] = [S(x), S(y)];
+  const r2 = add(mul(x, x), mul(y, y)); out['geo-circumradius-sq'] = S(r2); }
+// geo-shoelace: (1,2),(4,-1),(6,5)
+{ const p = [[1n, 2n], [4n, -1n], [6n, 5n]]; let s = 0n; for (let i = 0; i < 3; i++) { const [a, b] = p[i], [c, d] = p[(i + 1) % 3]; s += a * d - b * c; } out['geo-shoelace'] = S(R(s < 0n ? -s : s, 2n)); }
+// 3d-point-plane: P(1,2,3) to 2x-y+2z=7, |n|=3
+{ const num = 2n * 1n - 2n + 2n * 3n - 7n; out['3d-point-plane'] = S(R(num < 0n ? -num : num, 3n)); }
+// 3d-tetra-volume: O, (2,0,0),(0,3,0),(1,1,4): |det|/6
+{ const a = [2n, 0n, 0n], b = [0n, 3n, 0n], c = [1n, 1n, 4n]; const det = a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0]); out['3d-tetra-volume'] = S(R(det < 0n ? -det : det, 6n)); }
+// conic-ecc: 9x^2+25y^2=225 -> a=5,b=3,c=4,e=4/5
+{ const a2 = 25n, b2 = 9n; const c = isqrt(a2 - b2); out['conic-ecc'] = S(R(c, isqrt(a2))); }
+// int-xex: integral_0^2 x e^x dx = e^2+1 ; numeric with 30 digits from fixed point e
+{ const e = eFixed(); const e2 = (e * e) / ONE; out['int-xex-30'] = fixedStr(e2 + ONE, P, 28); }
+console.log(JSON.stringify(out, null, 1));
