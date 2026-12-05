@@ -2,24 +2,39 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Not found · GeoSmart</title>
+<meta name="robots" content="noindex">
 <meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f8f8fa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#100f15" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/louis-studios-theme.css">
 <link rel="stylesheet" href="/louis-studios-site.css">
 <style>
-main { min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; text-align: center; }
-main div { display: grid; justify-items: center; gap: 16px; }
+.lost { min-height: 100vh; min-height: 100svh; display: grid; grid-template-rows: auto 1fr auto; }
+.lost header, .lost footer { padding: 22px var(--gutter); }
+.lost main { display: grid; place-items: center; padding: 24px var(--gutter); text-align: center; }
+.lost .stack { display: grid; justify-items: center; gap: 20px; }
+.lost .code { font: 500 13px/1 var(--ls-font-mono); letter-spacing: .02em; color: var(--gs-accent-ink); }
+.lost .h1 { font-size: clamp(44px, 9vw, 96px); }
+.lost .actions { margin-top: 8px; }
+.lost footer { font-size: 13px; color: var(--ls-muted); text-align: center; }
 </style>
 </head>
-<body>
+<body class="lost">
+<header><a class="brand" href="/"><img src="/icon.svg" width="26" height="26" alt="">GeoSmart</a></header>
 <main>
-  <div>
-    <a class="brand" href="/"><img src="/icon.svg" width="24" height="24" alt="">GeoSmart</a>
-    <h1 class="h2">Page not found.</h1>
-    <a class="btn" href="/">Go to GeoSmart</a>
+  <div class="stack">
+    <p class="code rise">404</p>
+    <h1 class="h1 rise" style="--i:1">Nothing here.</h1>
+    <p class="lead rise" style="--i:2">That page does not exist.</p>
+    <div class="actions rise" style="--i:3">
+      <a class="btn" href="/">Go to GeoSmart</a>
+      <a class="more" href="/#setup">Set up</a>
+    </div>
   </div>
 </main>
+<footer>GeoSmart is unofficial and not affiliated with or endorsed by GeoGebra GmbH.</footer>
 </body>
 </html>

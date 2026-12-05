@@ -1,5 +1,6 @@
-/* Louis Studios design direction dir_fA9ym30-cArN: calm + corporate, light, with a dark set that follows the system.
-   Fonts: Apple system stack, Segoe UI on Windows. Flat: no gradients, no glow, no shadows. */
+/* Louis Studios design direction dir_fA9ym30-cArN (v2): calm + corporate, light, with a dark set.
+   The light theme is the default and the dark set follows the system. <html data-theme="dark"> or "light" forces one.
+   Flat: no gradients, no glow, no shadows. Fonts: the system stack (SF on Apple, Segoe UI on Windows). */
 :root {
   --ls-bg: #f8f8fa;
   --ls-surface: #fdfdfe;
@@ -8,24 +9,59 @@
   --ls-ink: #1c1a28;
   --ls-muted: #5e5d6c;
   --ls-accent: #6557d2;
-  --ls-accent-ink: #5547c4;
+  --ls-accent-2: #1e5cb8;
+  --ls-accent-3: #793471;
   --ls-on-accent: #fafafc;
-  color-scheme: light dark;
-  --ls-font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, "Segoe UI", "Helvetica Neue", sans-serif;
-  --ls-font-text: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", "Helvetica Neue", sans-serif;
-  --ls-font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: light;
+  --ls-font-display: ui-sans-serif, system-ui, -apple-system, "SF Pro Text", "Segoe UI", "Helvetica Neue", sans-serif;
+  --ls-font-text: ui-sans-serif, system-ui, -apple-system, "SF Pro Text", "Segoe UI", "Helvetica Neue", sans-serif;
+  --ls-font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
   --ls-display-weight: 600;
-  --ls-display-tracking: -0.025em;
+  --ls-display-tracking: -0.04em;
+  --ls-display-case: none;
   --ls-text-weight: 400;
+  --ls-text-xs: 12px;
+  --ls-text-sm: 14px;
+  --ls-text-base: 17px;
+  --ls-text-lg: 24px;
+  --ls-heading-sm: 34px;
+  --ls-heading-md: clamp(34px, 3.33vw, 48px);
+  --ls-heading-lg: clamp(48px, 5.56vw, 80px);
+  --ls-display: clamp(48px, 9.31vw, 134px);
+  --ls-leading-tight: 1.09;
+  --ls-leading-body: 1.65;
+  --ls-space: 4px;
+  --ls-gutter: 32px;
+  --ls-section: clamp(84px, 10.56vw, 152px);
+  --ls-max-width: 1150px;
   --ls-radius: 18px;
   --ls-radius-sm: 9px;
   --ls-radius-lg: 29px;
+  --ls-radius-control: 14px;
+  --ls-border: 0px;
+  --ls-shadow: none;
   --ls-ease: cubic-bezier(.22, 1, .36, 1);
-  --ls-duration: 550ms;
-  --ls-duration-fast: 248ms;
+  --ls-duration: 280ms;
+  --ls-duration-fast: 126ms;
+  --ls-motion-intensity: 0.5;
+  --ls-motion-speed: 1.64;
+  --ls-stagger: 34ms;
+}
+:root[data-theme="dark"] {
+  --ls-bg: #100f15;
+  --ls-surface: #18171f;
+  --ls-raised: #212029;
+  --ls-line: #31303a;
+  --ls-ink: #ebeaf0;
+  --ls-muted: #a7a6b2;
+  --ls-accent: #6557d2;
+  --ls-accent-2: #6196e5;
+  --ls-accent-3: #be6ab5;
+  --ls-on-accent: #fafafc;
+  color-scheme: dark;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --ls-bg: #100f15;
     --ls-surface: #18171f;
     --ls-raised: #212029;
@@ -33,10 +69,17 @@
     --ls-ink: #ebeaf0;
     --ls-muted: #a7a6b2;
     --ls-accent: #6557d2;
-    --ls-accent-ink: #aaa1f2;
+    --ls-accent-2: #6196e5;
+    --ls-accent-3: #be6ab5;
     --ls-on-accent: #fafafc;
+    color-scheme: dark;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  :root { --ls-duration: 1ms; --ls-duration-fast: 1ms; }
+  :root { --ls-duration: 1ms; --ls-duration-fast: 1ms; --ls-motion-intensity: 0; --ls-stagger: 0ms; }
 }
+html { background-color: var(--ls-bg); color: var(--ls-ink); }
+body { margin: 0; font-family: var(--ls-font-text); font-weight: var(--ls-text-weight); font-size: var(--ls-text-base); line-height: var(--ls-leading-body); -webkit-font-smoothing: antialiased; }
+:where(h1, h2, h3) { font-family: var(--ls-font-display); font-weight: var(--ls-display-weight); letter-spacing: var(--ls-display-tracking); line-height: var(--ls-leading-tight); text-transform: var(--ls-display-case); }
+::selection { background: var(--ls-accent); color: var(--ls-on-accent); }
+:focus-visible { outline: 2px solid var(--ls-accent); outline-offset: 2px; }
