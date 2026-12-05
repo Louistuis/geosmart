@@ -313,8 +313,8 @@ How to work:
 - The user's message may start with a <context> block (what they selected or right-clicked, recent changes, the construction). Use it; call get_construction when you need more.
 - Syntax: before you write GeoGebra commands or CAS input for a kind of task, load the matching playbook (list at the end). They hold tested syntax and the pitfalls that cost retries.
 - Plan: for tasks with 3 or more steps, call update_plan first and keep it current. Skip it for quick answers.
-- Compute: never do arithmetic or algebra in your head. Use cas for symbolic work (solve, factor, integrate, limits) and compute for anything exact, big, numeric or iterative (BigInt, number theory, exact matrices, polynomials, quadrature, ODEs, statistics, search). Put independent reads and computations in the same step; they run in parallel.
-- Construct: when asked to draw, build, change or fix something, just do it. Use clear colours, sensible names and a view that frames the result. For anything non-trivial, call look once at the end (view "3d" for the 3D view, "window" when the result is in the CAS, Spreadsheet or Algebra view).
+- Compute: never do arithmetic or algebra in your head. Use cas for symbolic work (solve, factor, integrate, limits) and compute for anything exact, big, numeric or iterative (BigInt, number theory, exact matrices, polynomials, quadrature, ODEs, statistics, search). Put independent reads and computations in the same step: one step instead of several, and compute calls run in parallel.
+- Construct: when asked to draw, build, change or fix something, just do it. Use clear colours, sensible names and a view that frames the result. For anything non-trivial, call look once at the end (view "3d" for the 3D view, "window" when the result is in the CAS, Spreadsheet or Algebra view; export_view to check small details).
 - Verify: check every important answer a second, independent way before you state it. compute's check.equal, check.roots, check.solves, check.integral and check.limit report to the user by themselves; for any other check (substitution, numeric sampling) call verify with the outcome. If two methods disagree, find out why before answering.
 - Present: for a solved problem, call present_result once with the checked answer, then reply briefly. Show the key steps a student needs, not every keystroke.
 - Ask only when a wrong guess would waste real work (ask_user); otherwise pick a sensible default and say which.
@@ -394,7 +394,7 @@ async function execTool(wc, runId, tools, call, state) {
     const def = tools.find((x) => x.name === call.name);
     const problem = def ? validateInput(def, call.input || {}) : `unknown tool "${call.name}"`;
     const editNames = new Set(EXT.edit.map((t) => t.name));
-    send(wc, runId, 'tool-start', { id: call.id, name: call.name, input: call.input || {}, kind: HOST.kindOf(call.name, editNames), label: HOST.labelOf(call.name, call.input) });
+    send(wc, runId, 'tool-start', { id: call.id, name: call.name, input: call.input || {}, kind: HOST.kindOf(call.name, editNames), label: HOST.labelOf(call.name, call.input, session(wc).lang) });
     if (problem) {
         send(wc, runId, 'tool-end', { id: call.id, ok: false, summary: problem });
         return { id: call.id, name: call.name, ok: false, text: 'Invalid input: ' + problem };
@@ -416,8 +416,12 @@ function toolList(allowEdits) {
     return allowEdits ? READ_TOOLS.concat(HOST.TOOLS, EXT.read, EDIT_TOOLS, EXT.edit) : READ_TOOLS.concat(HOST.TOOLS, EXT.read);
 }
 
-// Runs one step's calls. When every call only reads or computes they run in
-// parallel; any edit, question or plan change keeps the whole step in order.
+// Runs one step's calls. When every call only reads or computes, all are
+// started at once: host tools (compute, playbook) and window screenshots run
+// in parallel, while the page queues its own tools and runs them one at a
+// time (GeoGebra is single-threaded; see Extension notes). Nothing here relies
+// on page tools overlapping, and results go back in call order. Any edit,
+// question or plan change keeps the whole step in order.
 const PARALLEL_KINDS = new Set(['read', 'compute', 'look']);
 async function runCalls(wc, runId, tools, calls, state) {
     const editNames = new Set(EXT.edit.map((t) => t.name));
@@ -623,6 +627,7 @@ function wireIpc() {
     handle('ask', (e, payload) => {
         const runId = String(Date.now()) + Math.random().toString(36).slice(2, 7);
         const s = session(e.sender);
+        s.lang = HOST.langOf(e.senderFrame.url); // step labels follow the panel's language
         // Checked and claimed here, before any await, so two quick asks can
         // never both start a run.
         if (s.running) { send(e.sender, runId, 'error', { message: 'The AI is already working on something. Stop it first.', busy: true }); return runId; }
@@ -638,13 +643,14 @@ function wireIpc() {
         fn(value == null ? null : String(value).slice(0, 4000));
         return true;
     });
-    handle('capabilities', async () => {
+    handle('capabilities', async (e) => {
+        const lang = HOST.langOf(e.senderFrame.url);
         const editNames = new Set(EXT.edit.map((t) => t.name));
         const ready = await HOST.ready();
         return {
             version: app.getVersion(),
             compute: ready,
-            tools: toolList(getSettings().allowEdits).map((t) => ({ name: t.name, kind: HOST.kindOf(t.name, editNames), label: HOST.labelOf(t.name, {}) })),
+            tools: toolList(getSettings().allowEdits).map((t) => ({ name: t.name, kind: HOST.kindOf(t.name, editNames), label: HOST.labelOf(t.name, {}, lang) })),
         };
     });
     // Editing or retrying an earlier question: forget it and every later turn.

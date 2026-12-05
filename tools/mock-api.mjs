@@ -103,9 +103,10 @@ const SCEN = {
         [['update_plan', { items: [{ text: 'Factor', status: 'done' }, { text: 'Ask', status: 'active' }] }], ['ask_user', { question: 'Degrees or radians?', options: ['Degrees', 'Radians'] }]],
         [['verify', { ok: true, text: 'Checked with compute' }], ['present_result', { title: 'Factors', markdown: '$2^{64}+1 = 274177 \\cdot 67280421310721$' }]],
     ],
-    // Four page reads in one step: they run in parallel and must not mix up.
+    // A slow compute and four page reads in one step: the page runs its reads
+    // one at a time, compute runs alongside, and no result may mix up.
     parallel: [
-        [['cas', { expression: 'Factor(x^2-1)' }], ['cas', { expression: 'Expand((x+2)^2)' }], ['inspect_object', { name: 'f' }], ['cas', { expression: 'Solve(3x=12)' }]],
+        [['compute', { code: 'const t = Date.now(); while (Date.now() - t < 400); "slow done"' }], ['cas', { expression: 'Factor(x^2-1)' }], ['cas', { expression: 'Expand((x+2)^2)' }], ['inspect_object', { name: 'f' }], ['cas', { expression: 'Solve(3x=12)' }]],
     ],
     playbook: [[['playbook', { id: 'cas' }], ['playbook', { id: 'norway' }]]],
     // Ten steps, each a screenshot and a 20 000 character result.

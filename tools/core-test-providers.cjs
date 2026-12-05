@@ -49,21 +49,30 @@ const wc = {
         events.push(ev);
         if (ev.type === 'ask-user') setTimeout(() => handlers['geosmart:answer']({ sender: wc, senderFrame: FRAME }, ev.id, 'Radians'), 30);
     },
-    // A fake page: answers after a random delay so parallel calls finish out of order.
-    executeJavaScript: async (code) => {
+    // A fake page that, like the real one, runs its tools one at a time
+    // (a promise chain), each after a random delay.
+    executeJavaScript: (code) => {
         const m = /runTool\("([^"]+)", (.*)\) :/.exec(code);
         const name = m ? m[1] : '?';
         const input = m ? JSON.parse(m[2]) : {};
-        if (name.startsWith('__')) return { ok: true };
+        if (name.startsWith('__')) return Promise.resolve({ ok: true });
+        const run = pageQueue.then(() => pageTool(name, input));
+        pageQueue = run.catch(() => {});
+        return run;
+    },
+};
+let pageQueue = Promise.resolve();
+async function pageTool(name, input) {
+    {
         inFlight++; maxInFlight = Math.max(maxInFlight, inFlight);
-        await new Promise((r) => setTimeout(r, 20 + Math.random() * 80));
+        await new Promise((r) => setTimeout(r, 20 + Math.random() * 60));
         inFlight--;
         if (name === 'look') return { ok: true, image: PNG, result: 'Graphics view 1', summary: 'graphics' };
         if (name === 'cas') return { ok: true, result: 'cas:' + input.expression, summary: 'cas:' + input.expression };
         if (name === 'inspect_object') return { ok: true, result: 'object ' + input.name, summary: 'object ' + input.name };
         return { ok: true, result: name + ' ok', summary: 'ok' };
-    },
-};
+    }
+}
 const e = { sender: wc, senderFrame: FRAME };
 let pass = 0, fail = 0;
 const ok = (n, c, d) => { if (c) pass++; else { fail++; console.log('FAIL', n, d === undefined ? '' : JSON.stringify(d).slice(0, 900)); } };
@@ -105,15 +114,17 @@ const mock = spawn(process.execPath, [path.join(ROOT, 'tools/mock-api.mjs'), POR
         ok(P('host: kinds'), ['compute', 'plan', 'ask'].every((k) => by('tool-start').some((x) => x.kind === k)), by('tool-start').map((x) => x.kind));
         ok(P('host: final text'), /^Done\. Results: Reported\./.test(finalText()), finalText());
 
-        // Four page reads in one step.
+        // A slow compute and four page reads in one step.
         maxInFlight = 0;
         end = await ask('GS3 parallel');
         ok(P('parallel: run done'), end.type === 'done', events.filter((x) => !['text', 'thinking'].includes(x.type)));
-        const want = { p1: 'cas:Factor(x^2-1)', p2: 'cas:Expand((x+2)^2)', p3: 'object f', p4: 'cas:Solve(3x=12)' };
+        const want = { p2: 'cas:Factor(x^2-1)', p3: 'cas:Expand((x+2)^2)', p4: 'object f', p5: 'cas:Solve(3x=12)' };
         const pe = by('tool-end');
-        ok(P('parallel: each result belongs to its own call'), Object.entries(want).every(([k, v]) => pe.some((x) => x.id.endsWith(k) && x.summary === v)), pe);
-        ok(P('parallel: calls overlapped in the page'), maxInFlight >= 3, maxInFlight);
-        ok(P('parallel: model got results in call order'), Object.entries(want).every(([k, v]) => new RegExp(k + '=' + v.replace(/[()^+]/g, '\\$&')).test(finalText())), finalText());
+        ok(P('parallel: each result belongs to its own call'), Object.entries(want).every(([k, v]) => pe.some((x) => x.id.endsWith(k) && x.summary === v)) && pe.some((x) => x.id.endsWith('p1') && x.summary === 'slow done'), pe);
+        ok(P('parallel: the page ran its tools one at a time'), maxInFlight === 1, maxInFlight);
+        const order = pe.map((x) => x.id.replace(/^.*_/, ''));
+        ok(P('parallel: page reads did not wait for the slow compute'), order.indexOf('p1') === order.length - 1, order);
+        ok(P('parallel: model got results in call order'), Object.entries(want).every(([k, v]) => new RegExp(k + '=' + v.replace(/[()^+]/g, '\\$&')).test(finalText())) && /p1=slow done \| \S*p2=/.test(finalText()), finalText());
 
         // Playbooks.
         end = await ask('GS3 playbook');
