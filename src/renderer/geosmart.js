@@ -117,7 +117,8 @@
             steps: (n) => (n === 1 ? '1 step' : `${n} steps`), failed: (n) => `${n} failed`, showSteps: 'Show steps', hideSteps: 'Hide steps', earlier: (n) => (n === 1 ? '1 earlier step' : `${n} earlier steps`),
             step: (n) => `step ${n}`, stepOf: (n, m) => `step ${n} of ${m}`, secs: (s) => `${s} s`,
             plan: 'Plan', planCount: (d, n) => `${d} of ${n}`, planDone: (n) => `${n} of ${n} done`, show: 'Show', hide: 'Hide',
-            askTitle: 'Question for you', skip: 'Skip', skipped: 'Skipped', orType: 'Or type your own answer',
+            askTitle: 'Question for you', skip: 'Skip', skipped: 'Skipped', notAnswered: 'Not answered', orType: 'Or type your own answer below.', typeBelow: 'Type your answer below.',
+            planState: { done: 'Done: ', active: 'Now: ', pending: 'To do: ' }, failedSr: 'Failed: ',
             result: 'Answer', copy: 'Copy', copied: 'Copied', checked: 'Checked', checkFailed: 'Check did not pass',
             changed: 'Changed your construction', added: (n) => (n === 1 ? '1 new object' : `${n} new objects`), removed: (n) => `${n} removed`,
             undo: 'Undo', undone: 'Undone', undoTitle: 'Undo everything this reply changed',
@@ -216,7 +217,8 @@
             steps: (n) => `${n} steg`, failed: (n) => `${n} feilet`, showSteps: 'Vis steg', hideSteps: 'Skjul steg', earlier: (n) => `${n} tidligere steg`,
             step: (n) => `steg ${n}`, stepOf: (n, m) => `steg ${n} av ${m}`, secs: (s) => `${s} s`,
             plan: 'Plan', planCount: (d, n) => `${d} av ${n}`, planDone: (n) => `${n} av ${n} ferdig`, show: 'Vis', hide: 'Skjul',
-            askTitle: 'Spørsmål til deg', skip: 'Hopp over', skipped: 'Hoppet over', orType: 'Eller skriv ditt eget svar',
+            askTitle: 'Spørsmål til deg', skip: 'Hopp over', skipped: 'Hoppet over', notAnswered: 'Ikke besvart', orType: 'Eller skriv ditt eget svar under.', typeBelow: 'Skriv svaret ditt under.',
+            planState: { done: 'Ferdig: ', active: 'Nå: ', pending: 'Gjenstår: ' }, failedSr: 'Feilet: ',
             result: 'Svar', copy: 'Kopier', copied: 'Kopiert', checked: 'Sjekket', checkFailed: 'Sjekken gikk ikke gjennom',
             changed: 'Endret konstruksjonen din', added: (n) => (n === 1 ? '1 nytt objekt' : `${n} nye objekter`), removed: (n) => `${n} fjernet`,
             undo: 'Angre', undone: 'Angret', undoTitle: 'Angre alt dette svaret endret',
@@ -279,6 +281,7 @@
         },
     };
     let T = STR[NB ? 'nb' : 'en'];
+    const langCode = () => (T === STR.nb ? 'nb' : 'en');
 
     // ---------- state ----------
     let settings = null;
@@ -770,6 +773,16 @@
     };
     const KIND_ICON = { read: ICON.read, edit: ICON.draw, compute: ICON.compute, look: ICON.look, plan: ICON.plan, ask: ICON.askq, tool: ICON.tool };
     const EX_ICON = { draw: ICON.draw, explain: ICON.explain, build: ICON.shape, check: ICON.check, solve: ICON.compute, hard: ICON.plan };
+    const EMPTY_EX = ['draw', 'solve', 'check', 'hard'];
+    // Keep a coordinate pair like (1, −3) on one line when the text wraps.
+    const keepPairs = (s) => s.replace(/\(([^()\s]+), ([^()\s]+)\)/g, '($1,\u00a0$2)');
+    // Settings changed outside the settings sheet (chips, palette, model menu). If the main
+    // process refuses them (it may only take changes while the sheet is open), open the sheet.
+    async function changeSetting(partial) {
+        try { const r = await host.setSettings(partial); if (r !== false) return true; } catch (e) { /* refused */ }
+        openSettings();
+        return false;
+    }
     const iconBtn = (icon, title, label, onclick) => h('button', { class: 'gs-icon-btn', title, 'aria-label': label, html: icon, onclick });
     // Keys typed in our own UI never reach GeoGebra's shortcuts.
     const keepKeys = (el) => ['keydown', 'keyup', 'keypress'].forEach((t) => el.addEventListener(t, (e) => e.stopPropagation()));
@@ -783,9 +796,10 @@
             h('div', { class: 'gs-hero' }, h('h2', {}, T.greet), h('p', {}, T.greetSub)),
             ui.setup,
             h('div', { class: 'gs-label' }, T.examples),
-            h('div', { class: 'gs-examples' }, T.ex.map(([kind, tag, text]) => h('button', { class: 'gs-ex', onclick: () => ask(text, null) },
+            // Four examples are enough to show the range; the others live in the palette.
+            h('div', { class: 'gs-examples' }, T.ex.filter(([kind]) => EMPTY_EX.includes(kind)).map(([kind, tag, text]) => h('button', { class: 'gs-ex', onclick: () => ask(text, null) },
                 h('span', { class: 'gs-ex-ic', html: EX_ICON[kind] || ICON.spark }),
-                h('span', { class: 'gs-ex-body' }, h('span', { class: 'gs-ex-tag' }, tag), h('span', { class: 'gs-ex-text' }, text)),
+                h('span', { class: 'gs-ex-body' }, h('span', { class: 'gs-ex-tag' }, tag), h('span', { class: 'gs-ex-text' }, keepPairs(text))),
                 h('span', { class: 'gs-ex-go', html: ICON.chevron })))),
             h('div', { class: 'gs-tips' },
                 h('div', { class: 'gs-tip' }, h('span', { class: 'gs-tip-ic', html: ICON.mouse }), h('span', {}, T.tipRight)),
@@ -803,12 +817,15 @@
         ui = {};
         ui.modelChip = h('button', { class: 'gs-chip gs-model', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: () => toggleModelPop() });
         ui.editsChip = h('button', { class: 'gs-chip gs-edits', onclick: () => toggleEdits() });
-        ui.thread = h('div', { class: 'gs-thread' });
+        // The thread scrolls; the log inside it holds the messages, so one ResizeObserver
+        // sees every change in height (new cards, math, folding) and can follow it.
+        ui.log = h('div', { class: 'gs-log' });
+        ui.thread = h('div', { class: 'gs-thread' }, ui.log);
         wireThread(ui.thread);
         ui.empty = buildEmpty();
-        ui.thread.append(ui.empty);
+        ui.log.append(ui.empty);
         ui.caps = h('div', { class: 'gs-caps', hidden: true });
-        ui.jump = h('button', { class: 'gs-jump', title: T.jump, 'aria-label': T.jump, html: ICON.down, onclick: () => scrollDown(true) });
+        ui.jump = h('button', { class: 'gs-jump', title: T.jump, 'aria-label': T.jump, tabindex: '-1', 'aria-hidden': 'true', html: ICON.down, onclick: () => scrollDown(true) });
 
         ui.ctxChip = h('div', { class: 'gs-context hidden' });
         ui.input = h('textarea', { class: 'gs-input', rows: 1, placeholder: T.placeholder, spellcheck: 'false', 'aria-label': T.placeholder });
@@ -848,7 +865,6 @@
         ui.helpBtn = iconBtn(ICON.explain, T.help, T.help, () => toggleCaps());
         ui.helpBtn.setAttribute('aria-pressed', 'false');
         ui.panel = h('aside', { class: 'gs-panel', 'aria-label': T.panelLabel },
-            ui.resizer,
             h('header', { class: 'gs-head' },
                 h('span', { class: 'gs-title' }, h('span', { class: 'gs-mark', html: ICON.spark }), 'GeoSmart'),
                 h('div', { class: 'gs-head-actions' },
@@ -859,7 +875,9 @@
             h('div', { class: 'gs-body' }, ui.thread, ui.caps, ui.jump),
             h('footer', { class: 'gs-composer' }, ui.ctxChip, h('div', { class: 'gs-input-row' }, ui.input, ui.sendBtn),
                 h('div', { class: 'gs-composer-bar' }, ui.modelChip, ui.editsChip,
-                    h('button', { class: 'gs-kbd-btn', title: T.quickT, 'aria-label': T.quickT, onclick: () => openQuick() }, h('kbd', { class: 'gs-kbd' }, `${MOD}K`)))));
+                    h('button', { class: 'gs-kbd-btn', title: T.quickT, 'aria-label': T.quickT, onclick: () => openQuick() }, h('kbd', { class: 'gs-kbd' }, `${MOD}K`)))),
+            // Last in the tab order: the panel's own controls come first.
+            ui.resizer);
         ui.panel.inert = true;
         keepKeys(ui.panel);
         setPanelW(panelW);
@@ -894,7 +912,10 @@
 
         ui.settings = h('div', { class: 'gs-sheet-wrap hidden', onmousedown: (e) => { if (e.target === ui.settings) closeSettings(); } });
         keepKeys(ui.settings);
+        ui.settings.addEventListener('keydown', (e) => trapTab(ui.settings, e));
 
+        // Screen readers pick the voice from lang; GeoGebra's own page has none.
+        ui.panel.lang = ui.quick.lang = ui.settings.lang = langCode();
         document.body.append(ui.panel, ui.quick, ui.settings);
         setBusy(false);
     }
@@ -918,10 +939,16 @@
         }
         const answering = !!(currentRun && currentRun.ask && currentRun.ask.allowText);
         ui.input.placeholder = answering ? T.answerPh : T.placeholder;
+        // A screen reader in the composer hears the question it answers.
+        if (answering && currentRun.ask.qId) ui.input.setAttribute('aria-describedby', currentRun.ask.qId);
+        else ui.input.removeAttribute('aria-describedby');
     }
     function autosize() {
         ui.input.style.height = 'auto';
-        ui.input.style.height = Math.min(160, ui.input.scrollHeight) + 'px';
+        const hgt = ui.input.scrollHeight;
+        ui.input.style.height = Math.min(160, hgt) + 'px';
+        // A scrollbar only once the text is taller than the field can grow.
+        ui.input.style.overflowY = hgt > 160 ? 'auto' : 'hidden';
     }
     function renderModelChip() {
         if (!ui.modelChip || !settings) return;
@@ -942,11 +969,11 @@
     }
     async function toggleEdits(force) {
         if (!settings) await refreshSettings();
-        await host.setSettings({ allowEdits: typeof force === 'boolean' ? force : !settings.allowEdits });
+        await changeSetting({ allowEdits: typeof force === 'boolean' ? force : !settings.allowEdits });
         await refreshSettings();
         if (ui.caps && !ui.caps.hidden) toggleCaps(true);
     }
-    async function setTheme(v) { await host.setSettings({ theme: v }); await refreshSettings(); }
+    async function setTheme(v) { await changeSetting({ theme: v }); await refreshSettings(); }
 
     // ---------- model popover: provider, model and effort in one place ----------
     let popEl = null;
@@ -956,11 +983,20 @@
         await refreshSettings();
         const s = settings;
         const order = ['anthropic', 'chatgpt', 'openai', 'gemini'].filter((id) => s.providers[id]);
-        popEl = h('div', { class: 'gs-pop', role: 'menu' });
+        popEl = h('div', { class: 'gs-pop', role: 'menu', 'aria-label': T.modelTitle });
         keepKeys(popEl);
+        // Arrow keys move through the menu, like a native one.
+        popEl.addEventListener('keydown', (e) => {
+            if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+            e.preventDefault();
+            const items = [...popEl.querySelectorAll('.gs-pop-item, .gs-seg-btn')];
+            const i = items.indexOf(document.activeElement);
+            const next = items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length];
+            if (next) next.focus();
+        });
         const pick = async (pid, model) => {
             const switching = pid !== s.provider;
-            await host.setSettings({ provider: pid, models: { [pid]: model } });
+            if (!(await changeSetting({ provider: pid, models: { [pid]: model } }))) { closePop(); return; }
             if (switching && turns.length) await newChat();
             closePop();
             await refreshSettings();
@@ -973,7 +1009,7 @@
                 const on = pid === s.provider && s.models[pid] === mid;
                 popEl.append(h('button', { class: 'gs-pop-item' + (on ? ' on' : '') + (ok ? '' : ' locked'), role: 'menuitemradio', 'aria-checked': String(on),
                     html: `<span>${esc(label)}</span>${ICON.check.replace('<svg ', '<svg class="gs-check" ')}`,
-                    onclick: async () => { if (!ok) { await host.setSettings({ provider: pid, models: { [pid]: mid } }); if (pid !== s.provider && turns.length) await newChat(); closePop(); openSettings(); return; } pick(pid, mid); } }));
+                    onclick: async () => { if (!ok) { await changeSetting({ provider: pid, models: { [pid]: mid } }); if (pid !== s.provider && turns.length) await newChat(); closePop(); openSettings(); return; } pick(pid, mid); } }));
             }
         }
         popEl.append(h('hr'), h('div', { class: 'gs-pop-label' }, T.effort));
@@ -981,12 +1017,13 @@
         const effSeg = h('div', { class: 'gs-seg' });
         for (const v of levels) {
             effSeg.append(h('button', { class: 'gs-seg-btn' + (s.effort === v ? ' on' : ''), onclick: async () => {
-                await host.setSettings({ effort: v });
+                await changeSetting({ effort: v });
                 await refreshSettings();
                 [...effSeg.children].forEach((b, i) => b.classList.toggle('on', levels[i] === v));
             } }, h('span', { class: 'gs-seg-label' }, T.effortSeg[v])));
         }
         popEl.append(effSeg, h('hr'), h('button', { class: 'gs-pop-item', html: ICON.gear.replace('<svg ', '<svg class="gs-pop-ic" ') + `<span>${esc(T.allSettings)}</span>`, onclick: () => { closePop(); openSettings(); } }));
+        popEl.lang = langCode();
         document.body.append(popEl);
         // The chip sits at the bottom of the panel, so the menu opens upwards when it has to.
         const r = ui.modelChip.getBoundingClientRect();
@@ -1006,8 +1043,15 @@
     function setPanelW(w, save) {
         panelW = Math.round(clamp(w, PANEL_MIN, Math.max(PANEL_MIN, Math.min(PANEL_MAX, window.innerWidth - GGB_MIN))));
         if (ui.panel) ui.panel.style.setProperty('--gs-panel-w', panelW + 'px');
+        dockedVar();
         if (ui.resizer) ui.resizer.setAttribute('aria-valuenow', String(panelW));
         if (save) { try { localStorage.setItem('gs.panelW', String(panelW)); } catch (e) { /* ignore */ } }
+    }
+    // The palette and the settings sheet centre on GeoGebra beside the open panel,
+    // when there is room for them there.
+    function dockedVar() {
+        const w = panelOpen && window.innerWidth - panelW >= 640 ? panelW : 0;
+        document.documentElement.style.setProperty('--gs-docked-w', w + 'px');
     }
     function relayout() {
         const g = api();
@@ -1020,6 +1064,7 @@
         panelOpen = typeof force === 'boolean' ? force : !panelOpen;
         ui.panel.classList.toggle('open', panelOpen);
         ui.panel.inert = !panelOpen;
+        dockedVar();
         if (was !== panelOpen) relayout();
         if (panelOpen && !was) setTimeout(() => ui.input.focus({ preventScroll: true }), 180);
         if (!panelOpen) { closePop(); closeCtx(); }
@@ -1113,15 +1158,17 @@
             : [[ICON.explain, T.qExplainAll, go(T.pExplainAll)], [ICON.check, T.qCheck, go(T.pCheck)], [ICON.draw, T.ex[0][2], go(T.ex[0][2])], [ICON.compute, T.ex[4][2], go(T.ex[4][2])]];
         const edits = !!(settings && settings.allowEdits);
         const cmds = [];
-        if (currentRun) cmds.push([ICON.stop, T.wStop, () => host.stop(), `${MOD}.`]);
-        cmds.push([ICON.plus, T.newChat, () => { togglePanel(true); newChat(); }, `${SHIFT_MOD}K`],
-            [ICON.panel, T.cPanel, () => togglePanel(), `${MOD}J`],
-            [ICON.explain, T.whatCan, () => toggleCaps(true)],
+        // The fifth field marks the few commands listed before anything is typed;
+        // the rest show up as soon as their name is typed.
+        if (currentRun) cmds.push([ICON.stop, T.wStop, () => host.stop(), `${MOD}.`, true]);
+        cmds.push([ICON.plus, T.newChat, () => { togglePanel(true); newChat(); }, `${SHIFT_MOD}K`, true],
+            [ICON.panel, T.cPanel, () => togglePanel(), `${MOD}J`, true],
+            [ICON.explain, T.whatCan, () => toggleCaps(true), null, true],
             [edits ? ICON.look : ICON.draw, edits ? T.cReadOnly : T.cAllow, () => toggleEdits()],
             [ICON.theme, isDark() ? T.cLight : T.cDark, () => setTheme(isDark() ? 'light' : 'dark')],
-            [ICON.gear, T.settingsT, () => openSettings(), `${MOD},`]);
+            [ICON.gear, T.settingsT, () => openSettings(), `${MOD},`, true]);
         if (turns.length) cmds.push([ICON.copy, T.cCopyChat, () => copyText(transcript())]);
-        const match = (row) => !ql || row[1].toLowerCase().includes(ql);
+        const match = (row) => (!ql ? row[4] !== false : row[1].toLowerCase().includes(ql));
         ui.quickList.replaceChildren();
         const add = (title, rows, tag) => {
             if (!rows.length) return;
@@ -1141,12 +1188,27 @@
         add(direct.length ? T.qCommands : null, direct);
         if (q) add(null, [[ICON.spark, q, () => askOrKeep(q, t || null)]], T.qAskTag);
         add(T.qSuggest, sug.filter(match));
-        add(direct.length ? null : T.qCommands, cmds.filter((row) => match(row) && !direct.includes(row)));
+        add(direct.length ? null : T.qCommands, cmds.filter((row) => (ql ? match(row) : !!row[4]) && !direct.includes(row)));
         quickRows = [...ui.quickList.querySelectorAll('.gs-quick-item')];
         // Nothing is chosen until you type or press an arrow, so a stray Enter never starts a run.
         setQuickActive(q ? 0 : -1);
     }
+    // Where the keyboard was before a dialog opened, so closing it can put it back.
+    let quickReturn = null, settingsReturn = null;
+    const focusBack = (el) => { if (el && el.isConnected && typeof el.focus === 'function' && !(ui.panel && ui.panel.inert && ui.panel.contains(el))) { try { el.focus({ preventScroll: true }); } catch (e) { /* ignore */ } } };
+    const outsideDialogs = (el) => (el && el !== document.body && !(ui.quick && ui.quick.contains(el)) && !(ui.settings && ui.settings.contains(el)) ? el : null);
+    // Tab stays inside an open dialog.
+    function trapTab(root, e) {
+        if (e.key !== 'Tab') return;
+        const els = [...root.querySelectorAll('button, input, textarea, select, a[href], [tabindex]:not([tabindex="-1"])')].filter((x) => !x.disabled && x.offsetParent !== null);
+        if (!els.length) return;
+        const i = els.indexOf(document.activeElement);
+        const next = e.shiftKey ? (i <= 0 ? els[els.length - 1] : els[i - 1]) : (i < 0 || i === els.length - 1 ? els[0] : els[i + 1]);
+        e.preventDefault();
+        next.focus();
+    }
     function openQuick(target) {
+        if (ui.quick.classList.contains('hidden')) quickReturn = outsideDialogs(document.activeElement);
         if (target !== undefined) pendingContext = target ? { target, label: target.label } : null;
         ui.quickCtx.textContent = pendingContext && pendingContext.label ? T.about + pendingContext.label : '';
         renderModelChip();
@@ -1156,7 +1218,13 @@
         ui.quickList.scrollTop = 0;
         setTimeout(() => ui.quickInput.focus(), 20);
     }
-    function closeQuick() { ui.quick.classList.add('hidden'); }
+    function closeQuick() {
+        if (ui.quick.classList.contains('hidden')) return;
+        ui.quick.classList.add('hidden');
+        const back = quickReturn;
+        quickReturn = null;
+        focusBack(back);
+    }
 
     function setContextChip(target) {
         pendingContext = target ? { target, label: target.label } : null;
@@ -1189,50 +1257,59 @@
         if (currentRun) clearInterval(currentRun.timer);
         currentRun = null;
         turns.length = 0;
-        ui.thread.replaceChildren(ui.empty);
+        ui.log.replaceChildren(ui.empty);
         stick = true;
         toggleCaps(false);
         setBusy(false);
         setContextChip(null);
-        ui.jump.classList.remove('show');
+        showJump(false);
     }
 
     function setBusy(b) {
         ui.panel.classList.toggle('busy', b);
+        if (!b) ui.panel.classList.remove('waiting');
         syncSend();
     }
 
     // ---------- conversation rendering ----------
     // The thread follows new content until the user scrolls up, and follows
-    // again once they are back at the bottom.
-    let stick = true, lastTop = 0, followUp = 0;
-    function scrollDown(force) {
+    // again once they are back at the bottom. Only the user's own scrolling
+    // (wheel, touch, keys, scrollbar) lets go; content that shrinks or folds
+    // never does. A ResizeObserver on the log follows growth that happens
+    // later (fonts, math, cards unfolding).
+    let stick = true, lastTop = 0, followUp = 0, userAt = 0, dragging = false;
+    function pin() {
         const t = ui.thread;
-        if (force) stick = true;
-        if (!stick) return;
         t.scrollTop = t.scrollHeight;
         lastTop = t.scrollTop;
-        // Cards and math can still grow in the next frame; follow them once more.
-        if (!followUp) followUp = requestAnimationFrame(() => {
-            followUp = 0;
-            if (!stick) return;
-            t.scrollTop = t.scrollHeight;
-            lastTop = t.scrollTop;
-        });
+    }
+    // The jump button is only reachable (mouse, Tab, screen reader) while it shows.
+    function showJump(on) {
+        if (ui.jump.classList.contains('show') === on) return;
+        ui.jump.classList.toggle('show', on);
+        ui.jump.tabIndex = on ? 0 : -1;
+        ui.jump.setAttribute('aria-hidden', String(!on));
+    }
+    function scrollDown(force) {
+        if (force) stick = true;
+        if (!stick) return;
+        pin();
+        if (!followUp) followUp = requestAnimationFrame(() => { followUp = 0; if (stick) pin(); });
     }
     // One question and the reply being written under it.
     function beginTurn(text, target) {
         if (ui.empty.isConnected) ui.empty.remove();
         toggleCaps(false);
-        const userEl = h('div', { class: 'gs-msg gs-user' }, target && target.label ? h('div', { class: 'gs-about' }, T.about + target.label) : null, h('div', { class: 'gs-bubble' }, text));
+        const userEl = h('div', { class: 'gs-msg gs-user' }, target && target.label ? h('div', { class: 'gs-about' }, T.about + target.label) : null, h('div', { class: 'gs-bubble' }, keepPairs(text)));
         const bot = h('div', { class: 'gs-msg gs-bot' });
-        const statusText = h('span', { class: 'gs-status-text' }, T.thinking);
-        const statusMeta = h('span', { class: 'gs-status-meta' });
-        const status = h('div', { class: 'gs-status', role: 'status' }, h('span', { class: 'gs-pulse', html: '<i></i><i></i><i></i>' }), statusText, statusMeta);
+        // Only the words are a live region; the timer under them would be read out every second.
+        const statusText = h('span', { class: 'gs-status-text', role: 'status' }, T.thinking);
+        const statusMeta = h('span', { class: 'gs-status-meta', 'aria-hidden': 'true' });
+        const status = h('div', { class: 'gs-status' }, h('span', { class: 'gs-pulse', 'aria-hidden': 'true', html: '<i></i><i></i><i></i>' }), statusText, statusMeta);
         bot.append(status);
         const turn = { text, target, userEl, bot, runId: null, raw: '' };
         userEl._gsTurn = bot._gsTurn = turn;
-        ui.thread.append(userEl, bot);
+        ui.log.append(userEl, bot);
         turns.push(turn);
         let before = null;
         try { if (ready()) before = new Set(api().getAllObjectNames()); } catch (e) { /* ignore */ }
@@ -1240,7 +1317,7 @@
             runId: null, turn, bot, status, statusText, statusMeta, phase: 'thinking', t0: Date.now(), timer: 0, queued: [],
             textEl: null, textBuf: '', allText: '', thinkEl: null, thinkBuf: '',
             tools: new Map(), running: [], cards: [], stepCount: 0, progress: null,
-            plan: null, asks: new Map(), ask: null, results: new Map(), lastResult: null, before,
+            plan: null, asks: new Map(), ask: null, results: new Map(), lastResult: null, looseChecks: [], before,
         };
         r.timer = setInterval(() => { if (currentRun === r) updateStatus(r); else clearInterval(r.timer); }, 1000);
         scrollDown(true);
@@ -1271,11 +1348,12 @@
     function updateStatus(r) {
         let text;
         if (r.ask) text = T.waiting;
+        else if (r.plan && r.plan.active) text = r.plan.active; // the plan says best what is going on
         else if (r.running.length) text = T.working; // the running step right above says what
-        else if (r.plan && r.plan.active) text = r.plan.active;
         else text = r.phase === 'working' ? T.working : T.thinking;
         if (r.statusText.textContent !== text) r.statusText.textContent = text;
         r.status.classList.toggle('waiting', !!r.ask);
+        ui.panel.classList.toggle('waiting', !!r.ask);
         const p = r.progress;
         const n = p ? p.step : r.stepCount;
         const parts = [];
@@ -1414,8 +1492,8 @@
                 r.status.classList.remove('hidden');
                 const kind = KIND_ICON[ev.kind] ? ev.kind : (KIND[ev.name] || 'tool');
                 const label = ev.label ? String(ev.label) : '';
-                // Planning and asking show up as their own cards, not as steps.
-                if (kind === 'plan' || kind === 'ask') { r.tools.set(ev.id, null); updateStatus(r); break; }
+                // Planning, asking and self-checks show up as their own cards and lines, not as steps.
+                if (kind === 'plan' || kind === 'ask' || ev.name === 'verify') { r.tools.set(ev.id, null); updateStatus(r); break; }
                 r.stepCount++;
                 const el = h('div', { class: 'gs-tool running', 'data-kind': kind },
                     h('span', { class: 'gs-tool-ic', html: KIND_ICON[kind] }),
@@ -1439,7 +1517,7 @@
                     const good = ev.ok && !ev.partial;
                     el.classList.remove('running');
                     el.classList.add(good ? 'ok' : 'fail');
-                    if (!good) el.querySelector('.gs-tool-ic').innerHTML = ICON.warn;
+                    if (!good) { el.querySelector('.gs-tool-ic').innerHTML = ICON.warn; el.querySelector('.gs-tool-label').prepend(h('span', { class: 'gs-sr' }, T.failedSr)); }
                     if (ev.summary) el.querySelector('.gs-tool-detail').textContent = short(ev.summary, 90);
                     if (el._card) { if (!good) el._card.fails++; el._card.t1 = Date.now(); updateCard(el._card); }
                 }
@@ -1476,7 +1554,7 @@
                 break;
             case 'stopped':
                 finishRun(ev.edited);
-                r.bot.append(note('', T.stopped));
+                r.bot.append(h('div', { class: 'gs-ended' }, h('span', { class: 'gs-ended-ic', 'aria-hidden': 'true', html: ICON.stop }), T.stopped));
                 break;
             case 'done':
                 finishRun(ev.edited, ev.usage);
@@ -1507,7 +1585,7 @@
         if (r.thinkEl) r.thinkEl.classList.remove('live');
         r.cards.forEach((c) => settleCard(c));
         settlePlan(r);
-        for (const a of r.asks.values()) a.finish(null);
+        for (const a of r.asks.values()) a.finish(null, true);
         r.bot.querySelectorAll('.gs-tool.running').forEach((el) => el.classList.remove('running'));
         r.running = [];
         const answers = [...r.results.values()].map((c) => `**${c.title.textContent}**\n\n${c.md}`);
@@ -1573,10 +1651,11 @@
             seen.add(it.id);
             let row = p.rows.get(it.id);
             if (!row) {
-                row = h('li', { class: 'gs-plan-item' }, h('span', { class: 'gs-plan-mark', html: ICON.check }), h('span', { class: 'gs-plan-text' }));
+                row = h('li', { class: 'gs-plan-item' }, h('span', { class: 'gs-plan-mark', 'aria-hidden': 'true', html: ICON.check }), h('span', { class: 'gs-sr' }), h('span', { class: 'gs-plan-text' }));
                 p.rows.set(it.id, row);
             }
             row.className = 'gs-plan-item ' + it.status;
+            row.children[1].textContent = T.planState[it.status];
             const t = row.lastChild;
             if (t._src !== it.text) { t.innerHTML = inlineMd(it.text); t._src = it.text; }
             if (p.list.children[i] !== row) p.list.insertBefore(row, p.list.children[i] || null);
@@ -1619,12 +1698,13 @@
         const allowText = ev.allowText === true || !options.length;
         const card = { id: ev.id, allowText, done: false, el: null, answer: null, finish: null };
         const body = h('div', { class: 'gs-ask-body' });
-        card.finish = (value) => {
+        // ended: the run stopped or finished before anyone answered.
+        card.finish = (value, ended) => {
             if (card.done) return;
             card.done = true;
             card.el.classList.remove('live');
             card.el.classList.add('answered');
-            body.replaceChildren(value == null ? h('span', { class: 'gs-ask-skipped' }, T.skipped) : h('span', { class: 'gs-ask-answer', html: inlineMd(value) }));
+            body.replaceChildren(value == null ? h('span', { class: 'gs-ask-skipped' }, ended ? T.notAnswered : T.skipped) : h('span', { class: 'gs-ask-answer', html: inlineMd(value) }));
             skip.remove();
             if (r.ask === card) r.ask = [...r.asks.values()].reverse().find((a) => !a.done) || null;
             if (currentRun === r) { updateStatus(r); syncSend(); }
@@ -1633,22 +1713,18 @@
         const skip = h('button', { class: 'gs-link gs-ask-skip', onclick: () => card.answer(null) }, T.skip);
         if (options.length) {
             body.append(h('div', { class: 'gs-ask-options' }, options.map((o, i) => h('button', { class: 'gs-ask-opt', onclick: () => card.answer(o) },
-                h('kbd', { class: 'gs-kbd' }, String(i + 1)), h('span', { html: inlineMd(o) })))));
+                h('kbd', { class: 'gs-kbd', 'aria-hidden': 'true' }, String(i + 1)), h('span', { html: inlineMd(o) })))));
         }
-        let field = null;
-        if (allowText) {
-            field = h('input', { class: 'gs-ask-input', type: 'text', placeholder: options.length ? T.orType : T.answerPh, 'aria-label': T.answerPh, spellcheck: 'false', autocomplete: 'off' });
-            const sendBtn = h('button', { class: 'gs-btn-sm primary', onclick: () => { const v = field.value.trim(); if (v) card.answer(v); } }, T.send);
-            field.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); sendBtn.click(); } });
-            body.append(h('div', { class: 'gs-ask-row' }, field, sendBtn));
-        }
-        card.el = h('div', { class: 'gs-card gs-ask live', role: 'group', 'aria-label': T.askTitle },
-            h('div', { class: 'gs-ask-head' }, h('span', { class: 'gs-card-ic', html: ICON.askq }), h('span', { class: 'gs-card-title' }, T.askTitle), skip),
-            h('div', { class: 'gs-ask-q gs-text', html: markdown(String(ev.question || '')) }),
+        // A typed answer goes in the composer below, so there is one place to type.
+        if (allowText) body.append(h('div', { class: 'gs-ask-hint' }, options.length ? T.orType : T.typeBelow));
+        const qId = card.qId = 'gs-q-' + (++askSeq);
+        card.el = h('div', { class: 'gs-card gs-ask live', role: 'group', 'aria-labelledby': qId },
+            h('div', { class: 'gs-ask-head' }, h('span', { class: 'gs-card-ic', 'aria-hidden': 'true', html: ICON.askq }), h('span', { class: 'gs-card-title' }, T.askTitle), skip),
+            h('div', { class: 'gs-ask-q gs-text', id: qId, html: markdown(String(ev.question || '')) }),
             body);
         // 1 to 9 pick an option while the card has focus.
         card.el.addEventListener('keydown', (e) => {
-            if (card.done || e.target === field || e.metaKey || e.ctrlKey || e.altKey) return;
+            if (card.done || e.metaKey || e.ctrlKey || e.altKey) return;
             const k = +e.key;
             if (k >= 1 && k <= options.length) { e.preventDefault(); card.answer(options[k - 1]); }
         });
@@ -1660,13 +1736,15 @@
         updateStatus(r);
         syncSend();
         scrollDown(true);
-        // Take the keyboard only when the user is already in the panel.
+        // Take the keyboard only when the user is already in the panel, and never
+        // from the composer: it answers too, and typed digits must not pick an option.
         const a = document.activeElement;
-        if (panelOpen && (!a || a === document.body || ui.panel.contains(a))) {
-            const first = field && !options.length ? field : card.el.querySelector('.gs-ask-opt');
-            if (first) first.focus({ preventScroll: true });
+        if (panelOpen && (!a || a === document.body || (ui.panel.contains(a) && a !== ui.input))) {
+            const first = card.el.querySelector('.gs-ask-opt') || ui.input;
+            first.focus({ preventScroll: true });
         }
     }
+    let askSeq = 0;
 
     // ---------- result: the checked final answer, set apart ----------
     function renderResult(r, ev) {
@@ -1688,6 +1766,8 @@
             el._gsResult = c;
             r.results.set(key, c);
             r.bot.insertBefore(el, r.status);
+            // Checks that came before the answer belong to it: move them into its footer.
+            for (const line of r.looseChecks.splice(0)) foot.append(line);
         }
         c.title.textContent = ev.title ? String(ev.title) : T.result;
         if (c.md !== md) { c.md = md; c.body.innerHTML = markdown(md); }
@@ -1701,7 +1781,7 @@
             h('span', { class: 'gs-verify-ic', html: ok ? ICON.check : ICON.warn }),
             h('span', { html: inlineMd(ev.text ? String(ev.text) : (ok ? T.checked : T.checkFailed)) }));
         if (r.lastResult) r.lastResult.foot.append(line);
-        else r.bot.insertBefore(line, r.status);
+        else { r.bot.insertBefore(line, r.status); r.looseChecks.push(line); }
         scrollDown();
     }
 
@@ -1757,6 +1837,12 @@
     }
     function fmtTok(n) { return n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + 'k' : String(n); }
     function markEdited() { /* reserved for live indicators */ }
+
+    // Outside links open in the browser (the test hook can record them instead).
+    function openOut(url) {
+        if (Array.isArray(test.externalLog)) { test.externalLog.push(url); return; }
+        host.openExternal(url);
+    }
 
     // ---------- copy, run, right-click menu, edit ----------
     async function copyText(text) {
@@ -1821,6 +1907,7 @@
             if (it === '-') { if (ctxEl.lastChild && ctxEl.lastChild.tagName !== 'HR') ctxEl.append(h('hr')); continue; }
             ctxEl.append(h('button', { role: 'menuitem', disabled: it.disabled || false, html: (it.icon || '') + `<span>${esc(it.label)}</span>`, onclick: (e) => { closeCtx(); it.run(e); } }));
         }
+        ctxEl.lang = langCode();
         document.body.append(ctxEl);
         const w = ctxEl.offsetWidth, hgt = ctxEl.offsetHeight;
         ctxEl.style.left = Math.max(4, Math.min(x, innerWidth - w - 4)) + 'px';
@@ -1908,7 +1995,7 @@
         await host.truncate(gone.map((t) => t.runId).filter(Boolean));
         let el = turn.userEl;
         while (el) { const next = el.nextSibling; el.remove(); el = next; }
-        if (!turns.length) ui.thread.append(ui.empty);
+        if (!turns.length) ui.log.append(ui.empty);
         await ask(text, turn.target);
         const last = turns[turns.length - 1];
         if (last && text !== turn.text) last.userEl.append(h('div', { class: 'gs-edited' }, T.edited));
@@ -1924,7 +2011,7 @@
             const link = e.target.closest('a');
             if (link && thread.contains(link)) {
                 e.preventDefault();
-                if (link.hasAttribute('data-ext') && /^https:\/\//i.test(link.href)) host.openExternal(link.href);
+                if (link.hasAttribute('data-ext') && /^https:\/\//i.test(link.href)) openOut(link.href);
                 return;
             }
             const run = e.target.closest('[data-gs-run]');
@@ -1934,15 +2021,27 @@
             const tex = e.target.closest('.gs-tex');
             if (tex && !String(getSelection() || '')) { copyText(tex.getAttribute('data-tex')).then(() => flash(T.texCopied, e.clientX, e.clientY - 6)); }
         });
+        const intent = () => { userAt = Date.now(); };
+        thread.addEventListener('wheel', intent, { passive: true });
+        thread.addEventListener('touchmove', intent, { passive: true });
+        thread.addEventListener('keydown', (e) => { if (/^(ArrowUp|ArrowDown|PageUp|PageDown|Home|End| )$/.test(e.key)) intent(); });
+        thread.addEventListener('pointerdown', () => { dragging = true; });
+        window.addEventListener('pointerup', () => { if (dragging) { dragging = false; intent(); } }, true);
         thread.addEventListener('scroll', () => {
             closeCtx();
             const top = thread.scrollTop;
             const gap = thread.scrollHeight - top - thread.clientHeight;
+            const byUser = dragging || Date.now() - userAt < 600;
             if (gap < 48) stick = true;
-            else if (top < lastTop - 4) stick = false;
+            else if (byUser && top < lastTop - 4) stick = false;
             lastTop = top;
-            ui.jump.classList.toggle('show', !stick && gap > 200);
+            showJump(!stick && gap > 200);
         }, { passive: true });
+        if (window.ResizeObserver) {
+            const ro = new ResizeObserver(() => { if (stick) pin(); });
+            ro.observe(thread);
+            if (thread.firstChild) ro.observe(thread.firstChild);
+        }
     }
     document.addEventListener('mousedown', (e) => { if (ctxEl && !ctxEl.contains(e.target)) closeCtx(); }, true);
     document.addEventListener('keydown', (e) => { if (ctxEl && e.key === 'Escape') { e.stopPropagation(); closeCtx(); } }, true);
@@ -1957,9 +2056,14 @@
         const pname = T.provName[pid] || prov.name;
         const keyInput = h('input', { class: 'gs-field', type: 'password', placeholder: prov.hasKey ? T.keySavedPh(prov.keyHint) : (prov.keyPlaceholder || T.keyPh), autocomplete: 'off', spellcheck: 'false', 'aria-label': T.sKey(pname) });
         const keyStatus = h('div', { class: 'gs-key-status' + (prov.hasKey ? ' ok' : '') }, prov.hasKey ? T.keySaved(s.keyStore, prov.keyHint) : T.keyNone(prov.name));
-        const saveBtn = h('button', { class: 'gs-btn primary', onclick: () => saveKey() }, prov.hasKey ? T.test : T.save);
+        // Save is the main action; testing a key that is already saved is a quiet one.
+        const saveBtn = h('button', { class: 'gs-btn' + (prov.hasKey ? '' : ' primary'), onclick: () => saveKey() }, prov.hasKey ? T.test : T.save);
         keyInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveKey(); });
-        keyInput.addEventListener('input', () => { saveBtn.textContent = prov.hasKey && !keyInput.value.trim() ? T.test : T.save; });
+        keyInput.addEventListener('input', () => {
+            const testing = prov.hasKey && !keyInput.value.trim();
+            saveBtn.textContent = testing ? T.test : T.save;
+            saveBtn.classList.toggle('primary', !testing);
+        });
         async function saveKey() {
             const k = keyInput.value.trim();
             keyStatus.className = 'gs-key-status';
@@ -1984,7 +2088,7 @@
             } catch (e) { keyStatus.textContent = String(e.message || e); keyStatus.className = 'gs-key-status bad'; }
         }
         const host_ = (u) => { try { return new URL(u).host; } catch (e) { return u; } };
-        const ext = (url, text) => h('a', { href: '#', onclick: (e) => { e.preventDefault(); host.openExternal(url); } }, text || host_(url));
+        const ext = (url, text) => h('a', { href: '#', onclick: (e) => { e.preventDefault(); openOut(url); } }, text || host_(url));
         const head = (title, sub) => h('div', { class: 'gs-sec-head' }, h('h3', {}, title), sub ? h('p', {}, sub) : null);
         const testBtn = (st) => h('button', { class: 'gs-btn', onclick: async () => { st.className = 'gs-key-status'; st.textContent = T.checking; const t = await host.testKey(pid, ''); st.textContent = t.message; st.className = 'gs-key-status ' + (t.ok ? 'ok' : 'bad'); } }, T.test);
         // Key section, or for a sign-in provider its status.
@@ -2076,13 +2180,28 @@
             s.version ? h('footer', { class: 'gs-sheet-foot' }, T.capAbout(s.version)) : null);
         const top = ui.settings.firstChild ? ui.settings.firstChild.scrollTop : 0;
         const wasOpen = !ui.settings.classList.contains('hidden');
+        if (!wasOpen) { settingsReturn = outsideDialogs(document.activeElement); tellSettingsOpen(true); }
         ui.settings.replaceChildren(sheet);
         ui.settings.classList.remove('hidden');
         if (wasOpen) sheet.scrollTop = top;
         if (prov.needsKey && !prov.hasKey) setTimeout(() => keyInput.focus({ preventScroll: wasOpen }), 50);
         else if (!wasOpen) sheet.focus({ preventScroll: true });
     }
-    function closeSettings() { ui.settings.classList.add('hidden'); }
+    // The main process may only take key and setting changes while the sheet is open.
+    const settingsLog = [];
+    function tellSettingsOpen(open) {
+        if (settingsLog.length < 50) settingsLog.push(!!open);
+        if (typeof host.settingsOpen !== 'function') return;
+        try { const p = host.settingsOpen(!!open); if (p && p.catch) p.catch(() => {}); } catch (e) { /* older main process */ }
+    }
+    function closeSettings() {
+        if (ui.settings.classList.contains('hidden')) return;
+        ui.settings.classList.add('hidden');
+        tellSettingsOpen(false);
+        const back = settingsReturn;
+        settingsReturn = null;
+        focusBack(back);
+    }
 
     // ---------- right-click integration ----------
     let lastRight = null;
@@ -2264,6 +2383,7 @@
     // Rebuild the whole UI, for switching language or platform labels in a test.
     function rebuild() {
         closePop(); closeCtx();
+        if (ui.settings && !ui.settings.classList.contains('hidden')) tellSettingsOpen(false);
         if (currentRun) clearInterval(currentRun.timer);
         currentRun = null;
         turns.length = 0;
@@ -2277,7 +2397,7 @@
     let fakeSeq = 0;
     const test = {
         decorateMenu, objectFromText, graphPoint, buildContext, turns, resend, startEdit, onThreadMenu, transcript, plainText, stableCut, showCaps,
-        answers: testAnswers,
+        answers: testAnswers, settingsLog,
         // Start a reply without the main process, then feed it events with emit().
         fakeRun(text, target) {
             togglePanel(true);
@@ -2295,6 +2415,10 @@
         setLang(code) { T = STR[code === 'nb' ? 'nb' : 'en']; return rebuild(); },
         setPlatform(mac) { IS_MAC = !!mac; MOD = IS_MAC ? '⌘' : 'Ctrl+'; SHIFT_MOD = IS_MAC ? '⇧⌘' : 'Ctrl+Shift+'; return rebuild(); },
         setPanelWidth(w) { setPanelW(w, false); relayout(); return panelW; },
+        refresh: () => refreshSettings(),
+        // Set to an array to record outside links instead of opening the browser.
+        externalLog: null,
+        scrollState: () => { const t = ui.thread; return { stick, top: Math.round(t.scrollTop), max: t.scrollHeight - t.clientHeight }; },
     };
 
     window.GeoSmart = { runTool, ask, openQuick, togglePanel, openSettings, markdown, _test: test };
