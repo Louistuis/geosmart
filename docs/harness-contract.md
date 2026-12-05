@@ -39,3 +39,16 @@ New in 3:
 ## Testing rules
 
 One hidden test app at a time on this machine. Take the lock, build, run, kill, release.
+
+## Panel notes
+
+What `src/renderer/geosmart.js` does with the events above (PANEL lane, GeoSmart 3):
+
+- `plan` replaces the whole checklist each time (rows keyed by `id`, falling back to the index). Unknown `status` values count as `pending`. The card folds once every item is `done`.
+- `tool-start` uses `label` as the step text and `kind` (`read`, `look`, `compute`, `edit`, `plan`, `ask`, `tool`) for the icon. Steps with kind `plan` or `ask` are not listed as steps, because the plan card and the question card already show them. Without `label` the panel falls back to its own wording per tool name.
+- `progress` `{ step, max }` drives the "step N" counter in the live status line.
+- `ask-user` shows a card with numbered option buttons (keys 1 to 9 pick one) and, when `allowText` is true, a text field. The composer placeholder changes to "Type your answer" and a message typed there answers the question. Skip sends `null`. The panel calls `geosmartHost.answer(id, value)` only when it exists; without it the card still renders but cannot answer.
+- `result` pins a card with a Copy button (copies the Markdown source); `verify` shows as one quiet line inside the latest result card, or on its own when no result card exists.
+- `geosmartHost.capabilities()` feeds the "What GeoSmart can do" view; without it the panel shows a built-in list.
+- Unknown event types are ignored.
+- Test hook: `GeoSmart._test.fakeRun(question)` starts a fake run and `GeoSmart._test.emit(ev)` feeds one event into it (the `runId` is filled in).
