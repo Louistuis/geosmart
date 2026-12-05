@@ -1281,7 +1281,7 @@
 
     async function newChat() {
         await host.newChat();
-        if (currentRun) clearInterval(currentRun.timer);
+        if (currentRun) { clearInterval(currentRun.timer); clearTimeout(currentRun.busyWait); }
         currentRun = null;
         turns.length = 0;
         ui.log.replaceChildren(ui.empty);
@@ -1294,7 +1294,7 @@
 
     function setBusy(b) {
         ui.panel.classList.toggle('busy', b);
-        if (!b) ui.panel.classList.remove('waiting');
+        if (!b) ui.panel.classList.remove('waiting', 'retrying');
         syncSend();
     }
 
@@ -1427,6 +1427,7 @@
         r.retry = { text: why(String(ev.provider || T.theAI)) + ', ' + T.retrying, attempt: +ev.attempt || 1, max: +ev.max || 1, until: Date.now() + Math.max(0, +ev.seconds || 0) * 1000 };
         r.status.classList.remove('hidden');
         r.status.classList.add('retry');
+        ui.panel.classList.add('retrying');
         markAttempt(r);
         updateStatus(r);
         scrollDown();
@@ -1539,7 +1540,7 @@
         if (!r.runId) { r.queued.push(ev); return; }
         if (ev.runId !== r.runId) return;
         // Anything the run does after a retry wait means it is going again.
-        if (r.retry && ev.type !== 'notice') { r.retry = null; r.status.classList.remove('retry'); updateStatus(r); }
+        if (r.retry && ev.type !== 'notice') { r.retry = null; r.status.classList.remove('retry'); ui.panel.classList.remove('retrying'); updateStatus(r); }
         switch (ev.type) {
             case 'start':
                 r.phase = 'thinking';
@@ -1647,7 +1648,13 @@
             case 'error':
                 if (ev.busy && busyAgain(r)) break;
                 finishRun(ev.edited);
-                r.bot.append(note('warn', ev.busy ? T.busyRefused : ev.message, ' ', !ev.busy && /key/i.test(ev.message) ? settingsLink() : null));
+                if (ev.busy) {
+                    // Not an error the user made: a quiet line, and the question back in the composer.
+                    r.bot.append(note('', T.busyRefused));
+                    if (!ui.input.value.trim()) { ui.input.value = r.turn.text; autosize(); syncSend(); }
+                    break;
+                }
+                r.bot.append(note('warn', ev.message, ' ', /key/i.test(ev.message) ? settingsLink() : null));
                 break;
             case 'stopped':
                 finishRun(ev.edited);
@@ -2522,7 +2529,8 @@
         scrollState: () => { const t = ui.thread; return { stick, top: Math.round(t.scrollTop), max: t.scrollHeight - t.clientHeight }; },
     };
 
-    window.GeoSmart = { runTool, ask, openQuick, togglePanel, openSettings, markdown, _test: test };
+    // newChat: the New chat button's action (stops any run, clears the thread and state); resolves when done.
+    window.GeoSmart = { runTool, ask, newChat: () => newChat(), openQuick, togglePanel, openSettings, markdown, _test: test };
 
     // ---------- boot ----------
     (async function boot() {

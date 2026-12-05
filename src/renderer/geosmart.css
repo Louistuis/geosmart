@@ -412,7 +412,7 @@ kbd.gs-kbd + kbd.gs-kbd { margin-left: 2px; }
 .gs-composer { position: relative; padding: 10px 12px 10px; flex: none; }
 .gs-composer::before { content: ""; position: absolute; left: 12px; right: 12px; top: 0; height: 2px; border-radius: 2px; background: var(--gs-accent); transform: scaleX(0); transform-origin: left; opacity: 0; }
 .gs-panel.busy .gs-composer::before { opacity: 1; animation: gs-progress 1.6s var(--gs-ease) infinite; }
-.gs-panel.busy.waiting .gs-composer::before { animation: none; opacity: 0; }
+.gs-panel.busy.waiting .gs-composer::before, .gs-panel.busy.retrying .gs-composer::before { animation: none; opacity: 0; }
 @keyframes gs-progress { 0% { transform: scaleX(0); transform-origin: left; } 50% { transform: scaleX(1); transform-origin: left; } 50.01% { transform-origin: right; } 100% { transform: scaleX(0); transform-origin: right; } }
 .gs-context {
     display: inline-flex; align-items: center; gap: 2px; margin: 0 0 7px; padding: 2px 3px 2px 10px; border-radius: 999px;
