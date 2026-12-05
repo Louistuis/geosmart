@@ -583,8 +583,19 @@ function wireIpc() {
     }
 }
 
+// The GeoGebra window only ever shows GeoGebra's own local pages. A link or
+// script that tries to load a web page there (or open one in a new window)
+// goes to the user's browser instead when it is https, and nowhere otherwise.
+function guardNavigation(wc) {
+    const local = (url) => /^file:\/\//i.test(String(url));
+    const outside = (url) => { if (/^https:\/\//i.test(String(url))) shell.openExternal(url); };
+    wc.on('will-navigate', (e, url) => { if (!local(url)) { e.preventDefault(); outside(url); } });
+    wc.setWindowOpenHandler(({ url }) => { if (local(url)) return { action: 'allow' }; outside(url); return { action: 'deny' }; });
+}
+
 function attach(win) {
     wireIpc();
+    try { guardNavigation(win.webContents); } catch (e) { console.error('GeoSmart navigation guard', e); }
     if (headless) {
         if (app.dock) app.dock.hide();
         win.webContents.setBackgroundThrottling(false);
@@ -625,4 +636,4 @@ function buildMenu() {
     ]);
 }
 
-module.exports = { headless, attach, buildMenu };
+module.exports = { headless, attach, buildMenu, guardNavigation };

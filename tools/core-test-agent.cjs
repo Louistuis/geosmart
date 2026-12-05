@@ -25,7 +25,7 @@ Module._load = function (req, parent, ...rest) {
 };
 Object.assign(process.env, { GEOSMART_HEADLESS: '1', GEOSMART_MEMORY_SECRETS: '1', GEOSMART_TEST_KEY: 'sk-ant-test-0000000000000000', GEOSMART_BASE_URL: 'http://127.0.0.1:' + PORT });
 const G = require(path.join(ROOT, 'src/geosmart/main-geosmart.js'));
-G.attach({ webContents: { setBackgroundThrottling() {} } });
+G.attach({ webContents: { setBackgroundThrottling() {}, on() {}, setWindowOpenHandler() {} } });
 
 const events = [];
 const pageCalls = [];

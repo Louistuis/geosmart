@@ -50,4 +50,5 @@ One hidden test app at a time on this machine. Take the lock, build, run, kill, 
 - `capabilities()` also returns `compute: { ok, math }` (math is true when math.js is bundled).
 - `answer(id, value)` resolves to true when the question was still waiting. Stop and New chat end a waiting question.
 - Test switches (`GEOSMART_DEBUG_PORT`, `GEOSMART_TEST_KEY*`, `GEOSMART_*BASE_URL`, `GEOSMART_CHATGPT_AUTH_URL`, `GEOSMART_FORCE_SAFESTORAGE`, `GEOSMART_MEMORY_SECRETS`, `GEOSMART_SHOT_DIR`, `GEOSMART_TEST_STORE`) only count when `GEOSMART_HEADLESS=1`.
-- Not built yet (audit F-01, F-02): sender-frame origin checks on `geosmart:*` IPC, `geosmart:settingsOpen(bool)`, `will-navigate` / `setWindowOpenHandler` on the GeoGebra window.
+- The GeoGebra window only navigates to local `file:` pages; https links (navigation or `window.open`) go to the browser, everything else is denied (`guardNavigation`). Not run in the real app yet.
+- Not built yet (audit F-01, F-02): sender-frame origin checks on `geosmart:*` IPC and `geosmart:settingsOpen(bool)`.
