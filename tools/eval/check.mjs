@@ -95,6 +95,7 @@ export function normalize(src) {
   s = s.replace(/[−–]/g, '-').replace(/[    ]/g, ' ');
   s = s.replace(/\$+/g, ' ').replace(/\\\{/g, '(').replace(/\\\}/g, ')').replace(/\\[()[\]]/g, ' ');
   s = s.replace(/\\in(?![a-zA-Z])|∈/g, ' ∈ ');
+  s = s.replace(/\\pm(?![a-zA-Z])/g, '±').replace(/\\mp(?![a-zA-Z])/g, '∓');
   s = s.replace(/\\(left|right|displaystyle|textstyle|bigl|bigr|Bigl|Bigr|big|Big)(?![a-zA-Z])/g, '');
   s = s.replace(/\\[,;:! ]/g, ' ').replace(/\\q?quad/g, ' ').replace(/~/g, ' ');
   s = s.replace(/\\[dt]frac/g, '\\frac');
@@ -149,7 +150,7 @@ function tokenize(s, vars) {
     const prev = out[out.length - 1];
     const prevEnds = prev && (prev.t === 'num' || prev.t === 'id' || (prev.t === 'op' && (prev.v === ')' || prev.v === '!')));
     const curStarts = tk.t === 'num' || tk.t === 'id' || tk.t === 'fn' || (tk.t === 'op' && tk.v === '(');
-    if (prevEnds && curStarts) out.push({ t: 'op', v: '*' });
+    if (prevEnds && curStarts) out.push({ t: 'op', v: '*', implicit: true });
     out.push(tk);
   }
   return out;
@@ -197,7 +198,7 @@ function parse(tokens) {
     if (tk.t === 'fn') {
       // optional power on function: sin^2(x)
       let pw = null;
-      if (peek() && peek().v === '^') { p++; pw = atom(); }
+      if (peek() && peek().v === '^') { p++; pw = atom(); if (peek() && peek().implicit) p++; }
       const arg = (peek() && peek().v === '(') ? atom() : unary();
       const node = { fn: tk.v, a: arg };
       return pw ? { op: '^', a: node, b: pw } : node;
@@ -368,7 +369,7 @@ export function splitList(s) {
   t = t.replace(/^.*∈/, '').replace(/^.*?\bL\s*=\s*/, '');
   t = t.replace(/\s+(og|and|or|eller)\s+/gi, ',');
   t = t.trim();
-  const tail = /=\s*([([].*[)\]])$/.exec(t);
+  const tail = t.split('=').length === 2 && /=\s*([([].*[)\]])$/.exec(t);
   if (tail) t = tail[1];
   // strip one level of enclosing brackets
   if (/^[([⟨]/.test(t) && /[)\]⟩]$/.test(t)) t = t.slice(1, -1);
@@ -380,7 +381,9 @@ export function splitList(s) {
     if ((ch === ',' || ch === ';') && depth === 0) { parts.push(cur); cur = ''; } else cur += ch;
   }
   parts.push(cur);
-  return parts.map((p) => cleanTail(p.split('=').pop().split('≈')[0])).filter((p) => p.length);
+  // a ± b (or a ∓ b) stands for two values
+  const vals = parts.map((p) => cleanTail(p.split('=').pop().split('≈')[0])).filter((p) => p.length);
+  return vals.flatMap((v) => (/[±∓]/.test(v) ? [v.replace(/[±∓]/, '+'), v.replace(/[±∓]/, '-')] : [v]));
 }
 function listCandidate(final) {
   // many answers are "$x = 1$ og $x = 2$": join the math spans
