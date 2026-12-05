@@ -373,6 +373,10 @@
 
     // ---------- tools (called from the main process) ----------
     let casReady = false;
+    const CAS_CONST = /^[ck]_\{?\d+\}?$/;
+    // The construction XML without commands that produced nothing: a command with no
+    // result (InflectionPoint(sin(x))) still leaves an empty <command> block behind.
+    const solidXml = (x) => String(x).replace(/<command\b[^>]*>[\s\S]*?<\/command>\s*/g, (m) => (/<output\b[^>]*\ba\d+="[^"]+"/.test(m) ? m : ''));
     async function casEval(expr) {
         const g = api();
         const before = new Set(g.getAllObjectNames());
@@ -382,8 +386,16 @@
             out = g.evalCommandCAS(expr);
         }
         casReady = casReady || (out !== '?' && out !== '');
-        // CAS evaluation can leave helper objects (e.g. integration constants) behind.
-        for (const n of g.getAllObjectNames()) if (!before.has(n)) g.deleteObject(n);
+        // CAS evaluation can leave helper objects behind; remove them, but never
+        // GeoGebra's own CAS constants (c_1, k_1...): without them later CAS answers
+        // print 1.00000000000000 or 0.00000000000000 where the constant belongs.
+        // The constants stay, as auxiliary objects so they do not show up as sliders
+        // in the user's Algebra view.
+        for (const n of g.getAllObjectNames()) {
+            if (before.has(n)) continue;
+            if (CAS_CONST.test(n)) { try { g.setAuxiliary(n, true); } catch (e) { /* ignore */ } continue; }
+            g.deleteObject(n);
+        }
         return out;
     }
     function hexToRgb(hex) {
@@ -461,26 +473,32 @@
             for (const cmd of commands) {
                 // evalCommand returns true only for commands that define objects;
                 // scripting commands (SetColor, ZoomIn, Delete...) return false even
-                // when they work. So success = true OR the construction XML changed.
+                // when they work. So success = a new object OR a changed construction XML.
                 const before = new Set(g.getAllObjectNames());
                 const xml0 = g.getXML();
-                let ok = false;
+                let accepted = false;
                 // GeoGebra loads its scripting commands lazily: until then the first
                 // SetColor/ZoomIn/... throws "Scripting commands not loaded yet".
                 for (let attempt = 0; attempt < 20; attempt++) {
-                    try { ok = g.evalCommand(cmd) === true; break; }
+                    try { accepted = g.evalCommand(cmd) === true; break; }
                     catch (e) {
-                        ok = false;
+                        accepted = false;
                         if (!/not loaded yet/i.test(String(e && e.message || e))) break;
                         await new Promise((r) => setTimeout(r, 250));
                     }
                 }
-                if (!ok) { try { ok = g.getXML() !== xml0; } catch (e) { /* ignore */ } }
-                if (!ok) {
+                const made = g.getAllObjectNames().filter((n) => !before.has(n));
+                let changed = made.length > 0;
+                if (!changed) { try { changed = solidXml(g.getXML()) !== solidXml(xml0); } catch (e) { /* ignore */ } }
+                // true from evalCommand is not enough: InflectionPoint(sin(x)) or Line(u, v)
+                // with two vectors return true and make nothing. A redefinition or a
+                // scripting command shows up as a changed XML instead.
+                if (accepted && !changed) {
+                    results.push({ command: cmd, ok: false, error: 'No effect: GeoGebra accepted this command but it created nothing and changed nothing. It may have no result for these inputs (or the object was already exactly like this). Check the inputs or use another command.' });
+                } else if (!changed) {
                     results.push({ command: cmd, ok: false, error: 'No effect: GeoGebra rejected this command (unknown name, wrong arguments or syntax error) or it changed nothing. Check the English command syntax.' });
                 } else {
                     okCount++;
-                    const made = g.getAllObjectNames().filter((n) => !before.has(n));
                     const r = { command: cmd, ok: true };
                     if (made.length) { r.created = made; r.values = made.slice(0, 6).map((n) => { try { return g.getValueString(n); } catch (e) { return n; } }); }
                     results.push(r);
