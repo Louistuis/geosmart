@@ -1,134 +1,149 @@
 # Command language: rules and pitfalls
 
-Blocks: `ggb` = lines for run_commands, `cas` = one expression for the cas tool. Text after `→` is the result, never part of the command; `→ =` shows the exact string the app returns.
+Blocks: `ggb` = lines for run_commands, `cas` = one cas call per line, `api` = ggb_api calls; a `ggb:` line is set-up sent through run_commands. After `→ =` is the exact string the app returned (run_commands: the value of each object the line created).
 
 ## Rules
-- English command names with parentheses: `Circle(A, 3)`. Decimal point, comma between arguments: `(1.5, 2)`.
-- Name everything: `name = expression`. Without a name GeoGebra picks one (points A, B; numbers a, b; functions f, g; lists l1; texts text1) and run_commands returns it in `created`.
-- The first letter decides the type of a coordinate pair: `A = (1, 2)` is a point, `v = (1, 2)` a vector. `(2; 30°)` is polar.
-- `f(x) = ...` makes a function. `g: y = 2x + 1` names a line, `c: x^2 + y^2 = 9` a conic. An equation in x and y is never a function: `y = x^2` is a parabola object and `p(2)` on it fails.
-- `=` assigns, `==` compares. Assigning to an existing name redefines it (and can delete objects that depended on its old type).
-- A name must exist before it is used. `r = k + 1` with no `k` fails: no sliders are made for you.
-- Reserved: `x`, `y`, `z`, `xAxis`, `yAxis`, `zAxis`, `xOyPlane`. `e` is Euler's number and `i` the imaginary unit only while no object has that name, so never name objects `e` or `i`. Use `pi`, `exp(x)` or `e^x`.
-- Multiplication: `2x`, `2 x`, `a x`, `a*x`. Write `*` or a space between names; `a(x + 1)` is a product when `a` is a number and a function call when `a` is a function. In the CAS a multi-letter word such as `ab` is ONE variable.
-- Subscripts: `A_1`, `x_{12}`. Primes are allowed in names: `A'`. `f'(x)` and `f''(x)` are derivatives.
-- Functions are in radians. Degrees need the degree sign: `sin(30°)`. Inverse functions return radians (`asin`) or degrees (`asind`, `acosd`, `atand`).
-- `ln(x)` natural, `lg(x)` base 10, `ld(x)` base 2, `log(b, x)` base b. Avoid bare `log(x)`. Also `sqrt`, `cbrt`, `nroot(x, n)`, `abs`, `floor`, `ceil`, `round(x, digits)`, `sgn`, `exp`.
-- Display is rounded (2 decimals by default), the stored value is a double. For more digits call ggb_api `setRounding("5")` or read ggb_api `getValue(name)`.
-- run_commands (Algebra view) computes in floating point. The cas tool is exact. Same input, different answer type: see the last two blocks.
-- Lists: `{1, 2, 3}`, index from 1 with `l(2)` or `Element(l, 2)`, negative index counts from the end. Arithmetic on lists is element by element.
-- Conditions: `If(cond, then)`, `If(cond, then, else)`, chain `If(c1, a, c2, b, else)`. Operators `&&`, `||`, `!`, `==`, `!=`, `<=`, `>=`, and `a < x < b`.
-- Text is `"..."`; `+` joins text with any object's value: `"n = " + n`.
+- English command names, parentheses, commas between arguments, decimal points: `Circle(A, 3)`, `(1.5, 2)`. run_commands rejects semicolons and Norwegian or other translated command names, also when GeoGebra runs in Norwegian.
+- Name every result: `name = expression`. Unnamed results take the next free letter (numbers a, b, c, d, then e; points A, B, ...; lists l1, l2), so the fifth unnamed number is called `e` and from then on `e^x` means that number (Traps).
+- Commands that build several objects name the parts too: `Polygon(A, B, C)` creates the sides `a`, `b`, `c` (side a opposite A); `Cylinder`, `Cone`, `Cube` create circles, points and faces with free letters.
+- Assigning to an existing name redefines it, even with another type, and deletes objects that depended on the old one: `c = Circle(A, B, C)` after `Polygon(A, B, C)` replaces side c and deletes the polygon.
+- Never name objects `x`, `y`, `z`, `e`, `i` or `r`: `z = 5` makes the plane z = 5, `r = 1 + cos(θ)` makes a polar curve, and `e`, `i` stop meaning Euler's number and the imaginary unit. Function names are taken too: `lg = FitLogistic(...)` is renamed `lg_{1}`.
+- The first letter decides the type of a coordinate pair or triple: `A = (1, 2)` is a point, `v = (1, 2)` a vector. `(2; 30°)` is polar.
+- `f(x) = ...` is a function. `g: y = 2x + 1` names a line, `c: x^2 + y^2 = 9` a conic. `=` assigns, `==` compares.
+- A name must exist before it is used; no sliders are made for unknown names.
+- Multiplication: `2x`, `a x`, `a*x`, `a b`; `x (x + 1)` is a product. `a(x + 1)` is a call when `a` is a function. In the CAS a multi-letter word such as `ab` is one variable.
+- Radians by default; degrees need `°`: `sin(30°)`, `Rotate(A, 90°, O)`. `asin` gives radians, `asind` an angle in degrees.
+- `ln`, `lg` (base 10), `log(b, x)`, `exp`, `sqrt`, `abs`, `round(x, 2)`.
+- run_commands computes in floating point and shows 2 decimals; the cas tool is exact. More digits: ggb_api `setRounding("5")` (back to 2 on a new construction) or `getValue(name)`.
+- In the cas tool `e` is a plain letter: write `exp(x)`. Answers print Euler's number as `ℯ` and the imaginary unit as `ί`.
+- Lists `{1, 2, 3}`: `l(2)` or `Element(l, 2)` (from 1, `l(-1)` is the last). Arithmetic on lists is element by element.
+- Conditions: `If(c, a)`, `If(c, a, b)`, `If(c1, a, c2, b, else)`; `&&`, `||`, `!`, `!=`, `a < x < b`. Text: `"n = " + n`.
 
 ## Recipes
 ```ggb
 a = 5
-b = 2a + 1  → =
+b = 2a + 1  → = b = 11
 A = (1, 2)
+P = (2; 30°)  → = P = (2; 30°)
+s = x(A) + y(A)  → = s = 3
 v = (3, 4)
-P = (2; 30°)  → =
-x(A) + y(A)  → =
-Length(v)  → =
+L = Length(v)  → = L = 5
 f(x) = x^2 - 4x + 3
-f(2)  → =
-f'(x)  → =
-g: y = 2x + 1
-c: x^2 + y^2 = 9
-a == 5  → =
-c2 = a b  → =
-k(x) = a x^2 + b x  → =
-m(x) = x (x + 1)  → =
+w = f(2)  → = w = -1
+f'(x)  → = f'(x) = 2x - 4
+g: y = 2x + 1  → = g: y = 2x + 1
+c: x^2 + y^2 = 9  → = c: x² + y² = 9
+t = a == 5  → = t = true
+c2 = a b  → = c2 = 55
+k(x) = a x^2 + b x  → = k(x) = 5 x² + 11 x
+m(x) = x (x + 1)  → = m(x) = x (x + 1)
+```
+```api
+ggb: v = (3, 4)
+getObjectType("v")  → = vector
+ggb: V = (3, 4)
+getObjectType("V")  → = point
+ggb: u = (1, 2, 3)
+getObjectType("u")  → = vector
 ```
 Degrees and radians:
 ```ggb
-sin(30°)  → =
-sin(30)  → =
-asin(0.5)  → =
-asind(0.5)  → =
+s1 = sin(30°)  → = s1 = 0.5
+s2 = sin(30)  → = s2 = -0.99
+r1 = asin(0.5)  → = r1 = 0.52
+r2 = asind(0.5)  → = r2 = 30°
 α = 40°
-cos(α)  → =
+c1 = cos(α)  → = c1 = 0.77
 B = (1, 0)
 O = (0, 0)
 C = (0, 1)
-Angle(B, O, C)  → =
-Angle(C, O, B)  → =
-ln(e^2)  → =
-lg(1000)  → =
-log(2, 8)  → =
+β = Angle(B, O, C)  → = β = 90°
+γ = Angle(C, O, B)  → = γ = 270°
+n1 = ln(exp(2))  → = n1 = 2
+n2 = lg(1000)  → = n2 = 3
+n3 = log(2, 8)  → = n3 = 3
+rd = round(3.14159, 2)  → = rd = 3.14
 ```
 Lists and sequences:
 ```ggb
 l = {4, 8, 15, 16, 23, 42}
-l(2)  → =
-l(-1)  → =
-Length(l)  → =
-Sum(l)  → =
-2 l + 1  → =
-Sequence(k^2, k, 1, 5)  → =
-Sequence(k, k, 0, 1, 0.25)  → =
-Sequence(4)  → =
-3..7  → =
-Zip(p * q, p, {1, 2, 3}, q, {4, 5, 6})  → =
-KeepIf(x > 10, l)  → =
-CountIf(x > 10, l)  → =
-First(l, 2)  → =
-Last(l, 2)  → =
-Take(l, 2, 4)  → =
-Append(l, 99)  → =
-Join(l, {1, 2})  → =
-Sort({3, 1, 2})  → =
-Reverse({3, 1, 2})  → =
-IndexOf(15, l)  → =
-Unique({1, 1, 2})  → =
-Remove({1, 2, 3, 4}, {2, 4})  → =
-Flatten({{1, 2}, {3}})  → =
-pts = Sequence((k, k^2), k, -2, 2)  → =
+a1 = l(2)  → = a1 = 8
+a2 = l(-1)  → = a2 = 42
+n = Length(l)  → = n = 6
+l2 = 2 l + 1  → = l2 = {9, 17, 31, 33, 47, 85}
+sq = Sequence(k^2, k, 1, 5)  → = sq = {1, 4, 9, 16, 25}
+st = Sequence(k, k, 0, 1, 0.25)  → = st = {0, 0.25, 0.5, 0.75, 1}
+rg = 3..7  → = rg = {3, 4, 5, 6, 7}
+pr = Zip(p * q, p, {1, 2, 3}, q, {4, 5, 6})  → = pr = {4, 10, 18}
+big = KeepIf(x > 10, l)  → = big = {15, 16, 23, 42}
+nb = CountIf(x > 10, l)  → = nb = 4
+fi = First(l, 2)  → = fi = {4, 8}
+ta = Take(l, 2, 4)  → = ta = {8, 15, 16}
+ap = Append(l, 99)  → = ap = {4, 8, 15, 16, 23, 42, 99}
+jo = Join(l, {1, 2})  → = jo = {4, 8, 15, 16, 23, 42, 1, 2}
+so = Sort({3, 1, 2})  → = so = {1, 2, 3}
+ix = IndexOf(15, l)  → = ix = 3
+un = Unique({1, 1, 2})  → = un = {1, 2}
+rm = Remove({1, 2, 3, 4}, {2, 4})  → = rm = {1, 3}
+pts = Sequence((k, k^2), k, -2, 2)  → = pts = {(-2, 4), (-1, 1), (0, 0), (1, 1), (2, 4)}
 ```
 Conditions, booleans, text:
 ```ggb
 h(x) = If(x < 0, -x, x^2)
-h(-3)  → =
+h1 = h(-3)  → = h1 = 3
 p(x) = If(x < 0, 0, x < 2, x, 2)
-p(1)  → =
+p1 = p(1)  → = p1 = 1
 q(x) = If(0 <= x <= 3, x^2)
-q(2)  → =
 n = 7
-t = If(n > 5, "big", "small")  → =
-ok = n > 5 && n < 10  → =
-Mod(n, 2) == 1  → =
-IsDefined(n)  → =
-txt = "n = " + n  → =
+t = If(n > 5, "big", "small")  → = big
+ok = n > 5 && n < 10  → = ok = true
+odd = Mod(n, 2) == 1  → = odd = true
+txt = "n = " + n  → = n = 7
 ```
 Exact (cas tool) against floating point (run_commands):
 ```cas
-1/3 + 1/6  → =
-sqrt(8)  → =
-2^100  → =
-sin(pi/3)  → =
-Numeric(sqrt(8), 12)  → =
+1/3 + 1/6  → = 1 / 2
+sqrt(8)  → = 2sqrt(2)
+2^100  → = 1267650600228229401496703205376
+sin(pi/3)  → = 1 / 2 sqrt(3)
+Numeric(sqrt(8), 12)  → = 2.82842712475
+Simplify(ab - a b)  → = -a b + ab
 ```
 ```ggb
-1/3 + 1/6  → =
-sqrt(8)  → =
-2^100  → =
+d1 = 1/3 + 1/6  → = d1 = 0.5
+d2 = sqrt(8)  → = d2 = 2.83
+d3 = 2^100  → = d3 = 1.26765060022823 ⋅ 10³⁰
 ```
 
 ## Traps
-Each of these lines fails or gives an undefined object (`?`):
+Rejected or undefined (`?`):
 ```ggb-trap
 r = k + 1  → k does not exist
 Midpoint(1, 2)  → wrong argument types
 Circl((0, 0), 1)  → unknown command
-Element({1, 2, 3}, 5)  → index out of range
-sqrt(-4)  → no real value (complex: see discrete-complex)
-ln(0)  → undefined
-Intersect(x^2 + y^2 = 1, y = 5)  → no intersection: the point exists but is undefined
+Løs(x^2 = 4)  → Norwegian name
+Circle((0, 0); 2)  → semicolon
+el = Element({1, 2, 3}, 5)  → index out of range
+sr = sqrt(-4)  → no real value
+lm = ln(-1)  → no real value
+S = Intersect(x^2 + y^2 = 1, y = 5)  → no intersection: (?, ?)
 ```
-- "No effect" from run_commands means rejected: unknown command, wrong argument count or types, or an unknown name. Fix the syntax; do not repeat the same line.
-- A created object whose value is `?` is undefined: outside the domain, no intersection, empty result. Dependent objects become `?` too.
-- `Angle(B, O, C)` is measured anticlockwise from B to C around O. A reflex result means the outer points are in the wrong order.
-- `Rotate(A, 90)` rotates by 90 radians. Write `90°`.
-- A function restricted with `If(0 <= x <= 3, ...)` is `?` outside that interval.
-- Keep lists homogeneous: mixed types cannot be plotted or used in statistics commands.
-- Sequence needs the variable as the second argument: `Sequence(k^2, k, 1, 5)`, not `Sequence(k^2, 1, 5)`.
-- Scripting commands (SetColor, ZoomIn, SetValue) create nothing: see the scripting playbook for how success is reported.
+Defined, but not what you may expect:
+```ggb
+w1 = ln(0)  → = w1 = -∞
+w2 = 1/0  → = w2 = ∞
+```
+Five unnamed numbers, then `e^x`:
+```ggb
+1
+2
+3
+4
+5  → = e = 5
+f(x) = e^x  → = f(x) = 5^x
+```
+- "No effect" from run_commands means rejected: unknown command, wrong argument count or types, or an unknown name. Fix the syntax; do not resend the same line.
+- An object whose value is `?` is undefined (outside the domain, no intersection, empty result); objects that depend on it become `?` too.
+- `Angle(B, O, C)` goes anticlockwise from B to C around O: swap the outer points for the other angle.
+- `Sequence(k^2, k, 1, 5)` needs the variable as the second argument.
+- Scripting commands (SetColor, ZoomIn, SetValue) create nothing; see the scripting playbook.
