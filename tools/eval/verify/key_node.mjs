@@ -166,4 +166,167 @@ out['prob-distinct4'] = S(R(10n * 9n * 8n * 7n, 10n ** 4n));
 out['comb-anagram'] = (fact(8) / (fact(2) * fact(2))).toString();
 { const g = (a, b) => { while (b) [a, b] = [b, a % b]; return a; }; let l = 1n; for (let k = 1n; k <= 30n; k++) l = (l * k) / g(l, k); out['nt-lcm30'] = l.toString(); }
 { const P3 = (x) => sub(mul(R(1n), mul(x, x)), div(mul(x, mul(x, x)), R(3n))); out['calc-area'] = S(sub(P3(R(2n)), P3(R(0n)))); }
+// ===== wave 2: object specs for the construction tasks (method A) =====
+const RB = (v) => R(BigInt(v));
+const normLine = (a, b, c) => { const k = a[0] !== 0n ? a : b; return { kind: 'line', abc: [S(div(a, k)), S(div(b, k)), S(div(c, k))] }; };
+const circA = (x, y, r2) => ({ kind: 'circle', center: [S(x), S(y)], r2: S(r2) });
+// circumcircle as the intersection of two perpendicular bisectors: (Pj - Pi).X = (|Pj|^2 - |Pi|^2)/2
+function circumA(pts) {
+  const p = pts.map(([x, y]) => [RB(x), RB(y)]);
+  const row = (i, j) => [sub(p[j][0], p[i][0]), sub(p[j][1], p[i][1]), div(sub(add(mul(p[j][0], p[j][0]), mul(p[j][1], p[j][1])), add(mul(p[i][0], p[i][0]), mul(p[i][1], p[i][1]))), R(2n))];
+  const [a1, b1, c1] = row(0, 1), [a2, b2, c2] = row(0, 2);
+  const d = sub(mul(a1, b2), mul(a2, b1));
+  const x = div(sub(mul(c1, b2), mul(c2, b1)), d), y = div(sub(mul(a1, c2), mul(a2, c1)), d);
+  const dx = sub(p[0][0], x), dy = sub(p[0][1], y);
+  return circA(x, y, add(mul(dx, dx), mul(dy, dy)));
+}
+out['geo-circumcircle-construct'] = circumA([[0, 0], [4, 0], [1, 3]]);
+// construct-tangent: f'(x) = 2x, so at x = 1 the tangent is y = 2(x - 1) + 1, i.e. -2x + y = -1
+out['construct-tangent'] = normLine(RB(-2), RB(1), RB(-1));
+// con-incircle: centre = (a A + b B + c C)/(a + b + c) with side lengths, r = 2 * area / perimeter
+{ const A = [0n, 0n], B = [14n, 0n], C = [5n, 12n]; const len = (P, Q) => isqrt((P[0] - Q[0]) ** 2n + (P[1] - Q[1]) ** 2n);
+  const a = len(B, C), b = len(C, A), c = len(A, B); const per = a + b + c;
+  const area2 = (B[0] - A[0]) * (C[1] - A[1]) - (C[0] - A[0]) * (B[1] - A[1]);
+  const r = R(area2 < 0n ? -area2 : area2, per);
+  out['con-incircle'] = circA(R(a * A[0] + b * B[0] + c * C[0], per), R(a * A[1] + b * B[1] + c * C[1], per), mul(r, r)); }
+// con-perp-bisector: through the midpoint, normal to AB: (B - A).X = (B - A).M
+{ const A = [-1n, 2n], B = [5n, -2n]; const M = [R(A[0] + B[0], 2n), R(A[1] + B[1], 2n)]; const d = [RB(B[0] - A[0]), RB(B[1] - A[1])];
+  out['con-perp-bisector'] = normLine(d[0], d[1], add(mul(d[0], M[0]), mul(d[1], M[1]))); }
+// con-locus-ratio: M = A + (P - A)/3 is the image of P under the homothety with centre A and ratio 1/3,
+// so the circle (O, 3) goes to the circle with centre A + (O - A)/3 and radius 1
+{ const A = [RB(4), RB(1)], k = R(1n, 3n); out['con-locus-ratio'] = circA(add(A[0], mul(k, sub(RB(0), A[0]))), add(A[1], mul(k, sub(RB(0), A[1]))), mul(mul(k, k), RB(9))); }
+// con-plane-3pts: normal n = (Q - P) x (R - P), d = n.P
+{ const P = [1n, 0n, 2n], Q = [0n, 3n, 1n], Rr = [2n, 1n, 0n]; const u = Q.map((v, i) => v - P[i]), v = Rr.map((x, i) => x - P[i]);
+  const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; const d = n.reduce((s, x, i) => s + x * P[i], 0n);
+  out['con-plane-3pts'] = { kind: 'plane', abcd: [...n, d].map((x) => S(R(x, n[0]))) }; }
+// con-slider-family: the member lines at k = -2, 1, 3; the fixed point is where the members k = 0 and k = 1 meet
+{ const line = (k) => [RB(k + 1), RB(2 * k - 1), RB(3 * k + 4)];
+  const [a1, b1, c1] = line(0), [a2, b2, c2] = line(1); const d = sub(mul(a1, b2), mul(a2, b1));
+  const x = div(sub(mul(c1, b2), mul(c2, b1)), d), y = div(sub(mul(a1, c2), mul(a2, c1)), d);
+  const onAll = [-2, 1, 3, 7].every((k) => { const [a, b, c] = line(k); return sub(add(mul(a, x), mul(b, y)), c)[0] === 0n; });
+  out['con-slider-family'] = onAll ? { kind: 'all', of: [{ kind: 'family', values: ['-2', '1', '3'], each: [-2, 1, 3].map((k) => normLine(...line(k))) }, { kind: 'point', at: [S(x), S(y)] }] } : 'MISMATCH'; }
+// con-tangents-ext: touch points on the polar line 5x = 9; the tangent at T is T.X = 9
+{ const tx = R(9n, 5n); const ty2 = sub(RB(9), mul(tx, tx)); const ty = R(isqrt(ty2[0]), isqrt(ty2[1]));
+  out['con-tangents-ext'] = { kind: 'all', of: [ty, mul(ty, RB(-1))].map((y) => normLine(tx, y, RB(9))) }; }
+out['con-circumcircle-en'] = circumA([[-2, 1], [4, 3], [1, -5]]);
+
+// ===== wave 2: level 4 and 5 (method A) =====
+// nt-egyptian-2024: brute force over x; y = 2024x/(x - 2024) must be an integer
+{ let c = 0; for (let x = 2025; x <= 2024 + 2024 * 2024; x++) if ((2024 * x) % (x - 2024) === 0) c++; out['nt-egyptian-2024'] = String(c); }
+{ let n = 1; while (((n * n) % 10000) * n % 10000 !== 2027) n++; out['nt-cube-2027'] = String(n); }
+{ let c = 0; for (let n = 1n; n <= 10000n; n++) if ((modpow(2n, n, n) + 1n) % n === 0n) c++; out['nt-n-div-2n1'] = String(c); }
+{ const N = 5 ** 10 * 13 ** 2; const s = Math.floor(Math.sqrt(N)); let c = 0;
+  for (let x = -s; x <= s; x++) { const y2 = N - x * x; const y = Math.round(Math.sqrt(y2)); if (y * y === y2) c += y === 0 ? 1 : 2; } out['nt-two-squares-count'] = String(c); }
+{ let s = 0; for (let n = 1; n <= 100000; n++) { const v = n * n + 20 * n + 2024; const r = Math.round(Math.sqrt(v)); if (r * r === v) s += n; } out['nt-square-quadratic'] = String(s); }
+{ const N = 10800; const ds = []; for (let d = 1; d <= N; d++) if (N % d === 0) ds.push(d); const g = (a, b) => { while (b) [a, b] = [b, a % b]; return a; }; const l = (a, b) => (a / g(a, b)) * b;
+  let c = 0; for (const a of ds) for (const b of ds) { const ab = l(a, b); for (const cc of ds) if (l(ab, cc) === N) c++; } out['nt-lcm-triples'] = String(c); }
+{ const N = 40000; const phi = Array.from({ length: N + 1 }, (_, i) => i); for (let p = 2; p <= N; p++) if (phi[p] === p) for (let m = p; m <= N; m += p) phi[m] -= phi[m] / p;
+  let n = 1; while (5 * phi[n] >= n) n++; out['nt-phi-ratio'] = String(n); }
+{ let N = Number(fact(10)); const d = []; for (let k = 9; k >= 2; k--) while (N % k === 0) { d.push(k); N /= k; } out['nt-digit-product'] = N === 1 ? d.sort((a, b) => a - b).join('') : 'MISMATCH'; }
+{ const N = 1000000; const sg = new Float64Array(N + 1); for (let d = 1; d <= N; d++) for (let m = d; m <= N; m += d) sg[m] += d; let s = 0; for (let n = 1; n <= N; n++) s += sg[n]; out['nt-sigma-sum'] = String(s); }
+{ const s = fact(1000).toString().replace(/0+$/, ''); out['nt-last-nonzero'] = s.slice(-3); }
+
+const simpsonA = (f, a, b, n = 4000) => { const h = (b - a) / n; let s = f(a) + f(b); for (let i = 1; i < n; i++) s += (i % 2 ? 4 : 2) * f(a + i * h); return (s * h) / 3; };
+const near = (v, w, tol = 1e-10) => Math.abs(v - w) < tol;
+const PI = Math.PI, LN2 = Math.LN2;
+// tanh-sinh on [0, 1], written so points near 0 keep full precision
+function tanhSinh01(f, h = 1 / 64, T = 3) {
+  let s = 0;
+  for (let t = -T; t <= T + 1e-12; t += h) { const v = (PI / 2) * Math.sinh(t); const x = 1 / (1 + Math.exp(-2 * v)); const w = (PI / 2) * Math.cosh(t) / (2 * Math.cosh(v) ** 2); if (x > 0 && x < 1) s += w * f(x); }
+  return s * h;
+}
+out['int-ln1px-1px2'] = near(simpsonA((x) => Math.log(1 + x) / (1 + x * x), 0, 1), PI * LN2 / 8) ? 'pi*ln(2)/8' : 'MISMATCH';
+out['int-frullani-log'] = near(simpsonA((x) => (x === 0 ? 0 : x === 1 ? 3 : (x ** 5 - x ** 2) / Math.log(x)), 0, 1, 20000), LN2) ? 'ln(2)' : 'MISMATCH';
+out['int-xsin-1cos2'] = near(simpsonA((x) => (x * Math.sin(x)) / (1 + Math.cos(x) ** 2), 0, PI), PI ** 2 / 4) ? 'pi^2/4' : 'MISMATCH';
+out['int-1px6'] = near(simpsonA((t) => (t === 1 ? 0 : 1 / (1 + (t / (1 - t)) ** 6) / (1 - t) ** 2), 0, 1), PI / 3) ? 'pi/3' : 'MISMATCH';
+// int-lnx-ln1px: ln(1+x) = sum (-1)^(k+1) x^k/k and the integral of x^k ln x over [0,1] is -1/(k+1)^2
+{ let s = 0; for (let k = 200000; k >= 1; k--) s += (k % 2 ? -1 : 1) / (k * (k + 1) ** 2); out['int-lnx-ln1px'] = near(s, 2 - 2 * LN2 - PI ** 2 / 12) ? '2-2*ln(2)-pi^2/12' : 'MISMATCH ' + s; }
+out['int-x2-sin2'] = near(simpsonA((x) => (x === 0 ? 1 : x * x / Math.sin(x) ** 2), 0, PI / 2), PI * LN2) ? 'pi*ln(2)' : 'MISMATCH';
+// int-ln1px2-1px2: [1, inf) folded by x -> 1/u: 2 * integral over [0,1] of (ln(1+u^2) - ln u)/(1+u^2), log-singular at 0
+out['int-ln1px2-1px2'] = near(2 * tanhSinh01((u) => (Math.log1p(u * u) - Math.log(u)) / (1 + u * u)), PI * LN2) ? 'pi*ln(2)' : 'MISMATCH';
+
+{ let s = 0; const N = 100000; for (let n = N; n >= 1; n--) s += 1 / (n * n * (n + 1) * (n + 1)); s += 1 / (3 * N ** 3); out['series-inv-sq-pairs'] = near(s, PI ** 2 / 3 - 3, 1e-12) ? 'pi^2/3-3' : 'MISMATCH'; }
+{ let s = 0, H = 0; for (let n = 1; n < 200; n++) { H += 1 / n; s += H / 2 ** n; } out['series-harmonic-2n'] = near(s, 2 * LN2, 1e-14) ? '2*ln(2)' : 'MISMATCH'; }
+{ let s = 0n; for (let n = 1n; n <= 150n; n++) s += ONE / (n * n * binom(2n * n, n)); const pi = piFixed(); const want = (pi * pi) / ONE / 18n; const d = s - want; out['series-central-binom'] = (d < 0n ? -d : d) < 10n ** 12n ? 'pi^2/18' : 'MISMATCH'; }
+{ let s = R(0n); for (let n = 1n; n <= 400n; n++) s = add(s, R(n ** 4n, 3n ** n)); const gap = sub(R(15n), s); out['series-n4-3n'] = gap[0] > 0n && gap[0] * 10n ** 120n < gap[1] ? '15' : 'MISMATCH'; }
+// series-alt-harmonic: partial sums, then repeated averaging of neighbours (Euler transform of the tail)
+{ const ps = []; let s = 0, H = 0; for (let n = 1; n <= 1040; n++) { H += 1 / n; s += (n % 2 ? 1 : -1) * H / n; if (n >= 1000) ps.push(s); }
+  let a = ps; while (a.length > 1) a = a.slice(1).map((v, i) => (v + a[i]) / 2); out['series-alt-harmonic'] = near(a[0], PI ** 2 / 12 - LN2 ** 2 / 2, 1e-12) ? 'pi^2/12-ln(2)^2/2' : 'MISMATCH ' + a[0]; }
+{ let s = 0n; for (let n = 1n; n <= 150n; n++) s += ONE / (n * binom(2n * n, n)); const want = (isqrt(3n * ONE * ONE) * piFixed()) / ONE / 9n; const d = s - want; out['series-inv-n-binom'] = (d < 0n ? -d : d) < 10n ** 12n ? 'sqrt(3)*pi/9' : 'MISMATCH'; }
+
+// exact determinant by Gaussian elimination with rationals
+function detR(M) { const A = M.map((r) => r.slice()); const n = A.length; let det = R(1n);
+  for (let c = 0; c < n; c++) { let p = c; while (p < n && A[p][c][0] === 0n) p++; if (p === n) return R(0n); if (p !== c) { [A[p], A[c]] = [A[c], A[p]]; det = mul(det, R(-1n)); }
+    det = mul(det, A[c][c]); for (let r = c + 1; r < n; r++) { const f = div(A[r][c], A[c][c]); for (let k = c; k < n; k++) A[r][k] = sub(A[r][k], mul(f, A[c][k])); } } return det; }
+function rankR(M) { const A = M.map((r) => r.slice()); let rk = 0; for (let c = 0; c < A[0].length && rk < A.length; c++) { let p = rk; while (p < A.length && A[p][c][0] === 0n) p++; if (p === A.length) continue; [A[p], A[rk]] = [A[rk], A[p]];
+  for (let r = rk + 1; r < A.length; r++) { const f = div(A[r][c], A[rk][c]); A[r] = A[r].map((v, k) => sub(v, mul(f, A[rk][k]))); } rk++; } return rk; }
+// polynomial through (x_i, y_i) by Lagrange interpolation; coefficients low to high
+function interp(xs, ys) { let coef = xs.map(() => R(0n));
+  xs.forEach((xi, i) => { let basis = [R(1n)], den = R(1n); xs.forEach((xj, j) => { if (j === i) return; const nb = basis.map(() => R(0n)).concat([R(0n)]); basis.forEach((b, k) => { nb[k + 1] = add(nb[k + 1], b); nb[k] = sub(nb[k], mul(b, xj)); }); basis = nb; den = mul(den, sub(xi, xj)); });
+    basis.forEach((b, k) => { coef[k] = add(coef[k], div(mul(b, ys[i]), den)); }); });
+  return coef; }
+function rationalRoots(coef) { // coef with rational entries; scale to integers first
+  let L = 1n; for (const c of coef) L = (L * c[1]) / gcd(L, c[1]); const ic = coef.map((c) => (c[0] * L) / c[1]);
+  while (ic.length && ic[ic.length - 1] === 0n) ic.pop(); let low = 0; while (ic[low] === 0n) low++;
+  const roots = low > 0 ? [R(0n)] : []; const a0 = ic[low] < 0n ? -ic[low] : ic[low], an = ic[ic.length - 1] < 0n ? -ic[ic.length - 1] : ic[ic.length - 1];
+  const dv = (n) => { const r = []; for (let d = 1n; d <= n; d++) if (n % d === 0n) r.push(d); return r; };
+  const ev = (z) => ic.reduce((s, c, k) => add(s, mul(R(c), R(z[0] ** BigInt(k), z[1] ** BigInt(k)))), R(0n));
+  for (const p of dv(a0)) for (const q of dv(an)) for (const z of [R(p, q), R(-p, q)]) if (ev(z)[0] === 0n && !roots.some((r) => r[0] === z[0] && r[1] === z[1])) roots.push(z);
+  return roots.sort((a, b) => (a[0] * b[1] < b[0] * a[1] ? -1 : 1)); }
+{ const Mx = (x) => Array.from({ length: 6 }, (_, i) => Array.from({ length: 6 }, (_, j) => (i === j ? x : R(1n))));
+  const xs = [0, 1, 2, 3, 4, 5, 6].map(RB); out['la-param-singular6'] = rationalRoots(interp(xs, xs.map((x) => detR(Mx(x))))).map(S); }
+{ const Ma = (a) => [[RB(1), RB(1), a], [RB(1), a, RB(1)], [a, RB(1), RB(1)]]; const bv = (a) => [RB(2), RB(2), add(a, RB(1))];
+  const xs = [0, 1, 2, 3].map(RB); const roots = rationalRoots(interp(xs, xs.map((a) => detR(Ma(a)))));
+  const none = [], inf = []; for (const z of roots) { const M = Ma(z), b = bv(z); (rankR(M.map((r, i) => [...r, b[i]])) > rankR(M) ? none : inf).push(z); }
+  out['la-param-system'] = none.length === 1 && inf.length === 1 ? [S(none[0]), S(inf[0])] : 'MISMATCH'; }
+{ const det = (k) => 1 * (1 - k * k) - k * (k * 1 - k * 0); // cofactor expansion along the first row
+  // det is a quadratic in k: fit c0 + c1 k + c2 k^2 from k = 0, 1, 2 and check a fourth point, then use the formula
+  const c0 = det(0), c2 = (det(2) - 2 * det(1) + c0) / 2, c1 = det(1) - c0 - c2; const ok4 = Math.abs(c0 + 3 * c1 + 9 * c2 - det(3)) < 1e-12;
+  const r = [(-c1 - Math.sqrt(c1 * c1 - 4 * c2 * c0)) / (2 * c2), (-c1 + Math.sqrt(c1 * c1 - 4 * c2 * c0)) / (2 * c2)].sort((a, b) => a - b);
+  out['la-param-eigen0'] = ok4 && near(r[0], -Math.SQRT2 / 2, 1e-12) && near(r[1], Math.SQRT2 / 2, 1e-12) ? ['-sqrt(2)/2', 'sqrt(2)/2'] : 'MISMATCH'; }
+{ const H = Array.from({ length: 8 }, (_, i) => Array.from({ length: 8 }, (_, j) => R(1n, BigInt(i + j + 1)))); out['la-hilbert-det'] = S(div(R(1n), detR(H))); }
+{ const mm = (X, Y) => [[X[0][0] * Y[0][0] + X[0][1] * Y[1][0], X[0][0] * Y[0][1] + X[0][1] * Y[1][1]], [X[1][0] * Y[0][0] + X[1][1] * Y[1][0], X[1][0] * Y[0][1] + X[1][1] * Y[1][1]]];
+  let Rm = [[1n, 0n], [0n, 1n]], B = [[3n, 1n], [2n, 2n]], e = 40; while (e) { if (e & 1) Rm = mm(Rm, B); B = mm(B, B); e >>= 1; } out['la-matrix-power'] = Rm.flat().map(String); }
+
+// conic-tangent-slopes: discriminant of the intersection quadratic as a function of the slope, roots by bisection
+{ const disc = (m) => { const c = 1 - 4 * m; const A = 1 / 8 + m * m / 2, B = m * c, C = c * c / 2 - 1; return B * B - 4 * A * C; };
+  const roots = []; for (let x = -5; x < 5; x += 0.01) { let a = x, b = x + 0.01; if (disc(a) * disc(b) > 0) continue; for (let i = 0; i < 200; i++) { const m = (a + b) / 2; if (disc(a) * disc(m) <= 0) b = m; else a = m; } roots.push((a + b) / 2); }
+  out['conic-tangent-slopes'] = roots.length === 2 && near(roots[0], (2 - Math.sqrt(6)) / 4, 1e-12) && near(roots[1], (2 + Math.sqrt(6)) / 4, 1e-12) ? ['(2-sqrt(6))/4', '(2+sqrt(6))/4'] : 'MISMATCH'; }
+// conic-rotated-ecc: e^2 = 2 sqrt((A-C)^2 + B^2) / (eta (A+C) + sqrt((A-C)^2 + B^2)), eta = -sign(det of the 3x3 matrix)
+{ const [A, B, C, D, E, Fc] = [3, 10, 3, -2, -14, -13]; const M3 = [[A, B / 2, D / 2], [B / 2, C, E / 2], [D / 2, E / 2, Fc]];
+  const d3 = M3[0][0] * (M3[1][1] * M3[2][2] - M3[1][2] * M3[2][1]) - M3[0][1] * (M3[1][0] * M3[2][2] - M3[1][2] * M3[2][0]) + M3[0][2] * (M3[1][0] * M3[2][1] - M3[1][1] * M3[2][0]);
+  const q = Math.sqrt((A - C) ** 2 + B ** 2); const e = Math.sqrt((2 * q) / ((d3 < 0 ? 1 : -1) * (A + C) + q)); out['conic-rotated-ecc'] = near(e, Math.sqrt(5), 1e-12) ? 'sqrt(5)' : 'MISMATCH ' + e; }
+// conic-ellipse-area: x^T M x = k has area pi k / sqrt(det M)
+{ const area = (PI * 6) / Math.sqrt(5 * 2 - 2 * 2); out['conic-ellipse-area'] = near(area, PI * Math.sqrt(6), 1e-12) ? 'pi*sqrt(6)' : 'MISMATCH'; }
+// conic-focal-area: intersect y = 2(x - 3) with y^2 = 12x, shoelace with the origin
+{ const r = Math.sqrt(81 - 36); const xs = [(9 - r) / 2, (9 + r) / 2]; const P = xs.map((x) => [x, 2 * (x - 3)]); const area = Math.abs(P[0][0] * P[1][1] - P[1][0] * P[0][1]) / 2;
+  out['conic-focal-area'] = near(area, 9 * Math.sqrt(5), 1e-12) ? '9*sqrt(5)' : 'MISMATCH'; }
+// conic-line-ellipse-dist: golden-section search over the ellipse point (2 cos t, sin t)
+{ const g = (t) => Math.abs(2 * Math.cos(t) + 2 * Math.sin(t) - 10) / Math.sqrt(5); let a = 0, b = PI / 2; const k = (Math.sqrt(5) - 1) / 2;
+  for (let i = 0; i < 200; i++) { const c = b - k * (b - a), d = a + k * (b - a); if (g(c) < g(d)) b = d; else a = c; } out['conic-line-ellipse-dist'] = near(g((a + b) / 2), (10 - 2 * Math.SQRT2) / Math.sqrt(5), 1e-12) ? '(10-2*sqrt(2))/sqrt(5)' : 'MISMATCH'; }
+
+// solve a linear system exactly (Gauss-Jordan)
+function solveR(M, b) { const A = M.map((r, i) => [...r, b[i]]); const n = A.length;
+  for (let c = 0; c < n; c++) { let p = c; while (A[p][c][0] === 0n) p++; [A[p], A[c]] = [A[c], A[p]]; const piv = A[c][c]; A[c] = A[c].map((v) => div(v, piv)); for (let r = 0; r < n; r++) if (r !== c) { const f = A[r][c]; A[r] = A[r].map((v, k) => sub(v, mul(f, A[c][k]))); } }
+  return A.map((r) => r[n]); }
+// prob-sum7-vs-66: P_r = chance that "sum 7" wins when the last roll was r; 6 P_r - sum of continuing P_s = 1
+{ const M = [], b = []; for (let r = 1; r <= 6; r++) { const row = Array.from({ length: 6 }, () => R(0n)); row[r - 1] = add(row[r - 1], R(6n)); for (let s = 1; s <= 6; s++) { if (r + s === 7 || (r === 6 && s === 6)) continue; row[s - 1] = sub(row[s - 1], R(1n)); } M.push(row); b.push(R(1n)); }
+  const Pv = solveR(M, b); out['prob-sum7-vs-66'] = S(div(Pv.reduce(add, R(0n)), R(6n))); }
+{ let c = 0n; for (let a = 1; a <= 20; a++) for (let b = a + 1; b <= 20; b++) for (let d = b + 1; d <= 20; d++) if (a + b > d) c++; out['prob-triangle-sides'] = S(R(c, binom(20n, 3n))); }
+// prob-rolls-to-20: E = sum over k of P(total after k rolls < 20), with exact counts of k-roll totals
+{ let cnt = new Map([[0, 1n]]), E = R(0n); for (let k = 0; k <= 20; k++) { let below = 0n; for (const [s, c] of cnt) if (s < 20) below += c; E = add(E, R(below, 6n ** BigInt(k)));
+    const nx = new Map(); for (const [s, c] of cnt) for (let j = 1; j <= 6; j++) nx.set(s + j, (nx.get(s + j) ?? 0n) + c); cnt = nx; } out['prob-rolls-to-20'] = S(E); }
+// prob-gambler: h(i) = 2/3 h(i+1) + 1/3 h(i-1) on -2..4, h(-3) = 0, h(5) = 1
+{ const st = [-2, -1, 0, 1, 2, 3, 4]; const M = st.map((i) => st.map((j) => (j === i ? R(1n) : j === i + 1 ? R(-2n, 3n) : j === i - 1 ? R(-1n, 3n) : R(0n)))); const b = st.map((i) => (i === 4 ? R(2n, 3n) : R(0n)));
+  out['prob-gambler'] = S(solveR(M, b)[st.indexOf(0)]); }
+{ const memo = new Map(); const f = (r, b, ann) => { if (r === 0) return R(0n); const key = `${r},${b},${ann}`; if (memo.has(key)) return memo.get(key);
+    const pr = R(BigInt(r), BigInt(r + b)); let v = mul(pr, R(ann ? 1n : 0n)); if (b > 0) v = add(v, mul(R(BigInt(b), BigInt(r + b)), f(r, b - 1, !ann))); memo.set(key, v); return v; };
+  out['prob-urn-alternate'] = S(f(5, 7, true)); }
+
+// hp-ramanujan58: BigInt fixed point with 80 digits: Machin pi, integer square root, exp by halving and squaring
+{ const P8 = 80n, O8 = 10n ** P8; const atanInv = (x) => { let s = 0n, t = O8 / x, k = 1n, sg = 1n; while (t > 0n) { s += sg * (t / k); t /= x * x; k += 2n; sg = -sg; } return s; };
+  const pi = 4n * (4n * atanInv(5n) - atanInv(239n)); const sq = isqrt(58n * O8 * O8); let x = (pi * sq) / O8;
+  const K = 12n; x /= 2n ** K; let s = 0n, t = O8; for (let k = 1n; t !== 0n; k++) { s += t; t = (t * x) / O8 / k; } for (let i = 0n; i < K; i++) s = (s * s) / O8;
+  out['hp-ramanujan58'] = fixedStr(s, 80, 19); }
+{ let s = 0n; for (let n = 1n; ; n++) { const t = ONE / n ** n; if (t === 0n) break; s += n % 2n ? t : -t; } out['hp-sophomore'] = fixedStr(s, P, 32); }
 console.log(JSON.stringify(out, null, 1));

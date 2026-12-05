@@ -272,4 +272,285 @@ for pp in [p for p in range(2, 31) if all(p % q for q in range(2, p))]:
 out['nt-lcm30'] = str(lc)
 fq = lambda x: 2 * x - x * x
 out['calc-area'] = S((F(2) - 0) / 6 * (fq(F(0)) + 4 * fq(F(1)) + fq(F(2))))
+# ===== wave 2: object specs for the construction tasks (method B) =====
+def norm_line(a, b, c):
+    a, b, c = F(a), F(b), F(c); k = a if a != 0 else b
+    return {'kind': 'line', 'abc': [S(a / k), S(b / k), S(c / k)]}
+def circ(cx, cy, r2): return {'kind': 'circle', 'center': [S(F(cx)), S(F(cy))], 'r2': S(F(r2))}
+def circum(P):  # determinant formula for the circumcentre of three points
+    (ax, ay), (bx, by), (cx, cy) = P
+    dd = 2 * (ax*(by-cy) + bx*(cy-ay) + cx*(ay-by))
+    ux = ((ax*ax+ay*ay)*(by-cy) + (bx*bx+by*by)*(cy-ay) + (cx*cx+cy*cy)*(ay-by)) / dd
+    uy = ((ax*ax+ay*ay)*(cx-bx) + (bx*bx+by*by)*(ax-cx) + (cx*cx+cy*cy)*(bx-ax)) / dd
+    return ux, uy, (ax-ux)**2 + (ay-uy)**2
+cc = circum([(F(0), F(0)), (F(4), F(0)), (F(1), F(3))]); out['geo-circumcircle-construct'] = circ(*cc)
+out['construct-tangent'] = norm_line(-m_, 1, 1 - m_)  # y = m x + b from the difference quotient above
+# con-incircle: the centre is at the same signed distance r from the three side lines; solve the 3x3 system (x, y, r)
+# AB: y = 0; AC: (12x - 5y)/13; BC: (168 - 12x - 9y)/15
+Mi = [[F(0), F(1), F(-1)], [F(12, 13), F(-5, 13), F(-1)], [F(-12, 15), F(-9, 15), F(-1)]]; bi = [F(0), F(0), F(-168, 15)]
+di = det3(Mi); sol = [det3([[bi[r] if c == k else Mi[r][c] for c in range(3)] for r in range(3)]) / di for k in range(3)]
+out['con-incircle'] = circ(sol[0], sol[1], sol[2]**2)
+# con-perp-bisector: |P-A|^2 = |P-B|^2 expands to 2(Bx-Ax)x + 2(By-Ay)y = |B|^2 - |A|^2
+Ax, Ay, Bx, By = -1, 2, 5, -2
+out['con-perp-bisector'] = norm_line(2*(Bx-Ax), 2*(By-Ay), Bx*Bx + By*By - Ax*Ax - Ay*Ay)
+# con-locus-ratio: three rational points P on x^2+y^2=9, M = A + (P-A)/3, circle through the three M
+Pts = [(F(3*(1-t*t), 1+t*t), F(6*t, 1+t*t)) for t in (0, 1, 2)]
+out['con-locus-ratio'] = circ(*circum([(4 + (px-4)/3, 1 + (py-1)/3) for px, py in Pts]))
+# con-plane-3pts: a x + b y + c z = 1 through the points (Cramer), then scaled so a = 1
+Mp = [[F(1), F(0), F(2)], [F(0), F(3), F(1)], [F(2), F(1), F(0)]]; dp = det3(Mp)
+co = [det3([[F(1) if c == k else Mp[r][c] for c in range(3)] for r in range(3)]) / dp for k in range(3)]
+out['con-plane-3pts'] = {'kind': 'plane', 'abcd': [S(co[0]/co[0]), S(co[1]/co[0]), S(co[2]/co[0]), S(1/co[0])]}
+# con-slider-family: (k+1)x + (2k-1)y - 3k - 4 = k(x + 2y - 3) + (x - y - 4): fixed point solves x + 2y = 3, x - y = 4
+yf = F(3 - 4, 3); xf = 4 + yf
+fam = [norm_line(k + 1, 2*k - 1, 3*k + 4) for k in (-2, 1, 3)]
+out['con-slider-family'] = {'kind': 'all', 'of': [{'kind': 'family', 'values': ['-2', '1', '3'], 'each': fam}, {'kind': 'point', 'at': [S(xf), S(yf)]}]}
+# con-tangents-ext: y = m(x - 5) is tangent when its distance to the origin is 3: 25 m^2 = 9 (1 + m^2)
+m2 = F(9, 16); mt = F(math.isqrt(m2.numerator), math.isqrt(m2.denominator))
+out['con-tangents-ext'] = {'kind': 'all', 'of': [norm_line(m, -1, 5*m) for m in (-mt, mt)]}
+out['con-circumcircle-en'] = circ(*circum([(F(-2), F(1)), (F(4), F(3)), (F(1), F(-5))]))
+
+# ===== wave 2: level 4 and 5 (method B) =====
+def factorize(n):
+    f, d = {}, 2
+    while d * d <= n:
+        while n % d == 0: f[d] = f.get(d, 0) + 1; n //= d
+        d += 1
+    if n > 1: f[n] = f.get(n, 0) + 1
+    return f
+def tau(n):
+    r = 1
+    for e in factorize(n).values(): r *= e + 1
+    return r
+# nt-egyptian-2024: (x-2024)(y-2024) = 2024^2, one pair per divisor
+out['nt-egyptian-2024'] = str(tau(2024**2))
+# nt-cube-2027: x -> x^3 is a bijection on units mod 10^4 with inverse x -> x^167 (3*167 = 501 = 1 mod lambda(10^4) = 500)
+cr = pow(2027, 167, 10**4); assert pow(cr, 3, 10**4) == 2027
+out['nt-cube-2027'] = str(cr)
+# nt-n-div-2n1: exact big integers, 2^n built by doubling
+cnt, p2 = 0, 1
+for n in range(1, 10001):
+    p2 *= 2
+    if (p2 + 1) % n == 0: cnt += 1
+out['nt-n-div-2n1'] = str(cnt)
+# nt-two-squares-count: r2(n) = 4 (d1(n) - d3(n)) over the divisors of n
+Nq = 5**10 * 13**2
+fq = factorize(Nq); divs = [1]
+for pr, e in fq.items(): divs = [d * pr**k for d in divs for k in range(e + 1)]
+out['nt-two-squares-count'] = str(4 * (sum(1 for d in divs if d % 4 == 1) - sum(1 for d in divs if d % 4 == 3)))
+# nt-square-quadratic: (m - n - 10)(m + n + 10) = 1924 with both factors even
+tot = 0
+for a_ in range(1, 482):
+    if 481 % a_ == 0 and a_ < 481 // a_:
+        nn_ = (481 // a_ - a_) - 10   # m - k = 2a, m + k = 2b, k = n + 10 = b - a
+        if nn_ > 0: tot += nn_
+out['nt-square-quadratic'] = str(tot)
+# nt-lcm-triples: per prime, exponent triples in [0, e] with max e: (e+1)^3 - e^3
+r = 1
+for e in (4, 3, 2): r *= (e + 1)**3 - e**3
+out['nt-lcm-triples'] = str(r)
+# nt-phi-ratio: phi(n)/n depends only on the distinct primes; the first k primes give the smallest n
+prod, n_, pk = F(1), 1, 2
+while prod >= F(1, 5):
+    if all(pk % q for q in range(2, pk)): prod *= 1 - F(1, pk); n_ *= pk
+    pk += 1
+out['nt-phi-ratio'] = str(n_)
+# nt-digit-product: every multiset of digits 2..9 with product 10! = 2^8 3^4 5^2 7, smallest number
+best = None
+for c8 in range(3):
+    for c4 in range(5):
+        for c6 in range(5):
+            c2 = 8 - 3*c8 - 2*c4 - c6
+            if c2 < 0: continue
+            for c9 in range(3):
+                c3 = 4 - c6 - 2*c9
+                if c3 < 0: continue
+                ds = sorted('2'*c2 + '3'*c3 + '4'*c4 + '55' + '6'*c6 + '7' + '8'*c8 + '9'*c9)
+                v = int(''.join(ds))
+                if best is None or v < best: best = v
+out['nt-digit-product'] = str(best)
+# nt-sigma-sum: sum over d of d * floor(N/d), in blocks where floor(N/d) is constant
+N, s, d = 10**6, 0, 1
+while d <= N:
+    q = N // d; e = N // q
+    s += q * (d + e) * (e - d + 1) // 2; d = e + 1
+out['nt-sigma-sum'] = str(s)
+# nt-last-nonzero: product of 1..1000 with all 2s and 5s removed, mod 1000, times the surplus 2s
+pm, e2, e5 = 1, 0, 0
+for k in range(1, 1001):
+    while k % 2 == 0: k //= 2; e2 += 1
+    while k % 5 == 0: k //= 5; e5 += 1
+    pm = pm * k % 1000
+out['nt-last-nonzero'] = str(pm * pow(2, e2 - e5, 1000) % 1000).zfill(3)
+
+def simpson(fn, a, b, n=4000):
+    h = (b - a) / n
+    return (fn(a) + fn(b) + sum((4 if i % 2 else 2) * fn(a + i * h) for i in range(1, n))) * h / 3
+pi = math.pi; L2 = math.log(2)
+def close(v, w, tol=1e-10): return abs(v - w) < tol
+# int-ln1px-1px2: x = tan t gives the integral of ln(1 + tan t) over [0, pi/4]
+out['int-ln1px-1px2'] = 'pi*ln(2)/8' if close(simpson(lambda t: math.log(1 + math.tan(t)), 0, pi/4), pi*L2/8) else 'MISMATCH'
+# int-frullani-log: x = e^-t gives the integral of (e^-3t - e^-6t)/t over [0, inf)
+v = simpson(lambda t: 3.0 if t == 0 else (math.exp(-3*t) - math.exp(-6*t)) / t, 0, 40, 40000)
+out['int-frullani-log'] = 'ln(2)' if close(v, L2) else 'MISMATCH %r' % v
+# int-xsin-1cos2: x -> pi - x halves it to (pi/2) * integral of sin x/(1 + cos^2 x)
+v = pi / 2 * simpson(lambda x: math.sin(x) / (1 + math.cos(x)**2), 0, pi)
+out['int-xsin-1cos2'] = 'pi^2/4' if close(v, pi**2/4) else 'MISMATCH'
+# int-1px6: [1, inf) folded onto [0, 1] by x -> 1/x: integral of (1 + x^4)/(1 + x^6) over [0, 1]
+out['int-1px6'] = 'pi/3' if close(simpson(lambda x: (1 + x**4) / (1 + x**6), 0, 1), pi/3) else 'MISMATCH'
+# int-lnx-ln1px: x = u^2 removes the log singularity: 4 u ln u ln(1+u^2)
+v = simpson(lambda u: 0.0 if u == 0 else 4 * u * math.log(u) * math.log(1 + u*u), 0, 1, 20000)
+out['int-lnx-ln1px'] = '2-2*ln(2)-pi^2/12' if close(v, 2 - 2*L2 - pi**2/12) else 'MISMATCH %r' % v
+# int-x2-sin2: by parts it is 2 * integral of x cot x over [0, pi/2]
+v = 2 * simpson(lambda x: 1.0 if x == 0 else x / math.tan(x), 0, pi/2)
+out['int-x2-sin2'] = 'pi*ln(2)' if close(v, pi*L2) else 'MISMATCH'
+# int-ln1px2-1px2: x = tan t gives -2 * integral of ln sin over [0, pi/2]; split off ln t (integrated exactly)
+v = -2 * (simpson(lambda t: 0.0 if t == 0 else math.log(math.sin(t) / t), 0, pi/2) + pi/2 * (math.log(pi/2) - 1))
+out['int-ln1px2-1px2'] = 'pi*ln(2)' if close(v, pi*L2) else 'MISMATCH %r' % v
+
+# series-inv-sq-pairs: 1/(n^2(n+1)^2) = 1/n^2 + 1/(n+1)^2 - 2/n + 2/(n+1) (checked exactly), so the sum is 2 zeta(2) - 3;
+# zeta(2) from the fast series 3 * sum 1/(n^2 C(2n,n)), pi from Gauss-Legendre
+assert all(F(1, n*n*(n+1)**2) == F(1, n*n) + F(1, (n+1)**2) - F(2, n) + F(2, n+1) for n in range(1, 50))
+z2 = 3 * sum(D(1) / (D(n*n) * D(comb(2*n, n))) for n in range(1, 200))
+out['series-inv-sq-pairs'] = 'pi^2/3-3' if abs(2*z2 - 3 - (pi_d**2/3 - 3)) < D('1e-40') else 'MISMATCH'
+# series-harmonic-2n: exact rational partial sums, compared with 2 ln 2 (Decimal)
+Hn, sh = F(0), F(0)
+for n in range(1, 400): Hn += F(1, n); sh += Hn / 2**n
+out['series-harmonic-2n'] = '2*ln(2)' if abs(D(sh.numerator) / D(sh.denominator) - 2 * D(2).ln()) < D('1e-45') else 'MISMATCH'
+# series-central-binom: sum (2x)^(2n)/(n^2 C(2n,n)) = 2 arcsin(x)^2 at x = 1/2; arcsin by its Taylor series
+def asin_d(x):
+    s, t, n = D(0), x, 0
+    while True:
+        term = D(factorial(2*n)) / (D(4)**n * D(factorial(n))**2 * (2*n + 1)) * x**(2*n + 1)
+        if term < D('1e-60'): return s + term
+        s += term; n += 1
+a6 = asin_d(D(1) / 2)
+out['series-central-binom'] = 'pi^2/18' if abs(2 * a6**2 - pi_d**2 / 18) < D('1e-40') else 'MISMATCH'
+# series-n4-3n: sum n^4 x^n = x(1 + 11x + 11x^2 + x^3)/(1-x)^5 (Eulerian numbers) at x = 1/3
+x = F(1, 3); out['series-n4-3n'] = S(x * (1 + 11*x + 11*x*x + x**3) / (1 - x)**5)
+# series-alt-harmonic: equals the integral of ln(1+u)/(u(1+u)) over [0, 1]
+v = simpson(lambda u: 1.0 if u == 0 else math.log(1 + u) / (u * (1 + u)), 0, 1)
+out['series-alt-harmonic'] = 'pi^2/12-ln(2)^2/2' if close(v, pi**2/12 - L2**2/2) else 'MISMATCH'
+# series-inv-n-binom: sum (2x)^(2n)/(n C(2n,n)) = 2x arcsin(x)/sqrt(1-x^2) at x = 1/2
+v = 2 * D('0.5') * a6 / (1 - D('0.25')).sqrt()
+out['series-inv-n-binom'] = 'sqrt(3)*pi/9' if abs(v - D(3).sqrt() * pi_d / 9) < D('1e-40') else 'MISMATCH'
+
+# la-param-singular6: M = (x-1) I + J, J (all ones) has eigenvalues 6, 0, 0, 0, 0, 0: det = (x-1)^5 (x+5).
+# Check that closed form against the Leibniz determinant at 8 points, then read off the roots.
+def leib(Mx):
+    n = len(Mx); tot = 0
+    for pm in permutations(range(n)):
+        t = sign(pm)
+        for i in range(n): t *= Mx[i][pm[i]]
+        tot += t
+    return tot
+ok = all(leib([[F(xv) if i == j else F(1) for j in range(6)] for i in range(6)]) == (F(xv) - 1)**5 * (F(xv) + 5) for xv in (-3, 0, 2, 3, F(1, 2), 4, 7, -6))
+out['la-param-singular6'] = ['-5', '1'] if ok else 'MISMATCH'
+# la-param-system: det as a polynomial in a by symbolic expansion, rational roots, then Cramer numerators
+def pmul(p, q):
+    r = [F(0)] * (len(p) + len(q) - 1)
+    for i, x in enumerate(p):
+        for j, y in enumerate(q): r[i + j] += x * y
+    return r
+def padd(p, q):
+    n = max(len(p), len(q)); return [(p[i] if i < len(p) else 0) + (q[i] if i < len(q) else 0) for i in range(n)]
+def psc(p, c): return [c * x for x in p]
+def pdet3(m): # entries are coefficient lists in a
+    t = lambda i, j, k, l: padd(pmul(m[i][j], m[k][l]), psc(pmul(m[i][l], m[k][j]), -1))
+    return padd(padd(pmul(m[0][0], t(1, 1, 2, 2)), psc(pmul(m[0][1], t(1, 0, 2, 2)), -1)), pmul(m[0][2], t(1, 0, 2, 1)))
+one, A_ = [F(1)], [F(0), F(1)]
+Ms = [[one, one, A_], [one, A_, one], [A_, one, one]]; rhs = [[F(2)], [F(2)], [F(1), F(1)]]
+dp_ = pdet3(Ms)
+peval = lambda p, z: sum(c * z**i for i, c in enumerate(p))
+lead, const = dp_[-1], dp_[0]
+cands = {F(sg * p_, q_) for p_ in range(1, int(abs(const)) + 1) if const % p_ == 0 for q_ in range(1, int(abs(lead)) + 1) if lead % q_ == 0 for sg in (1, -1)}
+roots = sorted(z for z in cands if peval(dp_, z) == 0)
+none_, inf_ = [], []
+for z in roots:
+    num = [peval(pdet3([[rhs[r] if c == k else Ms[r][c] for c in range(3)] for r in range(3)]), z) for k in range(3)]
+    (none_ if any(num) else inf_).append(z)
+out['la-param-system'] = [S(none_[0]), S(inf_[0])] if len(none_) == 1 and len(inf_) == 1 else 'MISMATCH %r %r' % (none_, inf_)
+# la-param-eigen0: det = 1 - 2k^2, evaluated exactly in Q(sqrt2) at k = +-sqrt(2)/2
+def q2(a, b): return (F(a), F(b))
+def qm2(p, q): return (p[0]*q[0] + 2*p[1]*q[1], p[0]*q[1] + p[1]*q[0])
+def qa2(p, q): return (p[0] + q[0], p[1] + q[1])
+def det_k(k):  # [[1,k,0],[k,1,k],[0,k,1]]: 1*(1 - k^2) - k*(k*1 - k*0)
+    kk = qm2(k, k); return qa2(qa2(q2(1, 0), qm2(q2(-1, 0), kk)), qm2(q2(-1, 0), kk))
+out['la-param-eigen0'] = ['-sqrt(2)/2', 'sqrt(2)/2'] if all(det_k(k) == (0, 0) for k in (q2(0, F(-1, 2)), q2(0, F(1, 2)))) else 'MISMATCH'
+# la-hilbert-det: Cauchy determinant: det H_n = prod_{i<j} (j-i)^2 / prod_{i,j} (i+j-1)
+num_, den_ = 1, 1
+for i in range(1, 9):
+    for j in range(1, 9):
+        den_ *= i + j - 1
+        if i < j: num_ *= (j - i)**2
+hd = F(num_, den_); out['la-hilbert-det'] = S(1 / hd)
+# la-matrix-power: A = [[3,1],[2,2]] = P diag(4, 1) P^-1 with eigenvectors (1,1) and (1,-2)
+Pm = [[F(1), F(1)], [F(1), F(-2)]]; dP = Pm[0][0]*Pm[1][1] - Pm[0][1]*Pm[1][0]
+Pi = [[Pm[1][1]/dP, -Pm[0][1]/dP], [-Pm[1][0]/dP, Pm[0][0]/dP]]
+Dn = [4**40, 1]
+An = [[sum(Pm[i][k] * Dn[k] * Pi[k][j] for k in range(2)) for j in range(2)] for i in range(2)]
+out['la-matrix-power'] = [S(An[i][j]) for i in range(2) for j in range(2)]
+
+# conic-tangent-slopes: y - 1 = m(x - 4) is tangent to x^2/8 + y^2/2 = 1 iff (1 - 4m)^2 = 8m^2 + 2, i.e. 8m^2 - 8m - 1 = 0;
+# check the two roots exactly in Q(sqrt6)
+def qm6(p, q): return (p[0]*q[0] + 6*p[1]*q[1], p[0]*q[1] + p[1]*q[0])
+ok = True
+for sg in (-1, 1):
+    m = (F(1, 2), F(sg, 4)); mm = qm6(m, m)
+    ok = ok and (8*mm[0] - 8*m[0] - 1, 8*mm[1] - 8*m[1]) == (0, 0)
+out['conic-tangent-slopes'] = ['(2-sqrt(6))/4', '(2+sqrt(6))/4'] if ok else 'MISMATCH'
+# conic-rotated-ecc: eigenvalues of [[3,5],[5,3]] are 8 and -2; centre from the gradient; value at the centre
+cx_, cy_ = F(2), F(-1)
+assert 6*cx_ + 10*cy_ - 2 == 0 and 10*cx_ + 6*cy_ - 14 == 0
+k0 = 3*cx_**2 + 10*cx_*cy_ + 3*cy_**2 - 2*cx_ - 14*cy_ - 13      # 8u^2 - 2v^2 + k0 = 0
+a2_, b2_ = -k0 / 8, -k0 / 2                                       # u^2/a2 - v^2/b2 = 1
+e2_ = 1 + b2_ / a2_
+out['conic-rotated-ecc'] = 'sqrt(5)' if e2_ == 5 else 'MISMATCH %s' % e2_
+# conic-ellipse-area: area = 1/2 * integral of r(t)^2 over a full turn (trapezoid rule is spectrally exact here)
+nT = 2000; ar = sum(6 / (5*math.cos(t)**2 + 4*math.cos(t)*math.sin(t) + 2*math.sin(t)**2) for t in (2*pi*i/nT for i in range(nT))) * (2*pi/nT) / 2
+out['conic-ellipse-area'] = 'pi*sqrt(6)' if close(ar, pi*math.sqrt(6)) else 'MISMATCH'
+# conic-focal-area: exact in Q(sqrt5): y = 3 +- 3 sqrt5, x = (y + 6)/2, area = |x_A y_B - x_B y_A| / 2
+def qm5(p, q): return (p[0]*q[0] + 5*p[1]*q[1], p[0]*q[1] + p[1]*q[0])
+yA, yB = (F(3), F(3)), (F(3), F(-3)); xA, xB = ((yA[0] + 6) / 2, yA[1] / 2), ((yB[0] + 6) / 2, yB[1] / 2)
+cr2 = qm5(xA, yB); cr1 = qm5(xB, yA); ar5 = ((cr2[0] - cr1[0]) / 2, (cr2[1] - cr1[1]) / 2)
+out['conic-focal-area'] = '9*sqrt(5)' if ar5 in ((0, F(9)), (0, F(-9))) else 'MISMATCH %r' % (ar5,)
+# conic-line-ellipse-dist: the parallel tangent x + 2y = c touches x^2/4 + y^2 = 1 when c^2 = 4*1 + 1*4
+c2_ = 4 * 1 + 1 * 4
+out['conic-line-ellipse-dist'] = '(10-2*sqrt(2))/sqrt(5)' if c2_ == 8 else 'MISMATCH'
+
+# prob-sum7-vs-66: symmetry: P2 = P5 = P3 = P4 = (1 + S)/7; P1 = (1 + S - P6)/6, 7 P6 = 1 + S - P1; S = sum of all six
+# Write P1, P6 in terms of S, then solve S = P1 + P6 + 4(1 + S)/7.
+# From 6P1 + P6 = 1 + S and P1 + 7P6 = 1 + S: P1 = 6(1+S)/41, P6 = 5(1+S)/41
+cP1, cP6 = F(6, 41), F(5, 41)
+assert 6*cP1 + cP6 == 1 and cP1 + 7*cP6 == 1
+Ssum = (cP1 + cP6 + F(4, 7)) / (1 - cP1 - cP6 - F(4, 7))  # S = (1+S)(c1 + c6 + 4/7)
+out['prob-sum7-vs-66'] = S(Ssum / 6)
+# prob-triangle-sides: for the largest side c, pairs a < b < c with a + b > c number sum over b of (2b - c - 1)
+good_ = sum(2*b - c - 1 for c in range(1, 21) for b in range(c // 2 + 1, c) if 2*b - c - 1 > 0)
+out['prob-triangle-sides'] = S(F(good_, comb(20, 3)))
+# prob-rolls-to-20: E(n) = 1 + mean of E(n - j), E(m) = 0 for m <= 0
+E_ = {}
+for n in range(-5, 21): E_[n] = F(0) if n <= 0 else 1 + sum(E_[n - j] for j in range(1, 7)) / 6
+out['prob-rolls-to-20'] = S(E_[20])
+# prob-gambler: ruin formula with r = q/p = 1/2, start 3 above the lower barrier, width 8
+rr = F(1, 2); out['prob-gambler'] = S((1 - rr**3) / (1 - rr**8))
+# prob-urn-alternate: first red at position k has C(12-k, 4)/C(12, 5); Ann draws the odd positions
+out['prob-urn-alternate'] = S(sum(F(comb(12 - k, 4), comb(12, 5)) for k in range(1, 13, 2)))
+
+# hp-ramanujan58: Decimal at 80 digits
+getcontext().prec = 80
+v = (pi_d * D(58).sqrt()).exp()
+out['hp-ramanujan58'] = trunc(v, 19)
+# hp-sophomore: tanh-sinh quadrature of x^x in Decimal (not the series)
+getcontext().prec = 60
+def tanh_sinh01(fn, h):
+    hp_ = pi_d / 2; tot = D(0); n = int(D(4) / h)
+    for i in range(-n, n + 1):
+        t = h * i; et = t.exp(); sh_ = (et - 1 / et) / 2; ch_ = (et + 1 / et) / 2
+        u = hp_ * sh_; e2u = (2 * u).exp(); th = (e2u - 1) / (e2u + 1); cu = (u.exp() + (-u).exp()) / 2
+        xx = (th + 1) / 2
+        if 0 < xx < 1: tot += hp_ * ch_ / (cu * cu) * fn(xx) / 2
+    return tot * h
+v = tanh_sinh01(lambda z: (z * z.ln()).exp(), D(1) / 16)
+out['hp-sophomore'] = trunc(v, 32)
+getcontext().prec = 80
 print(json.dumps(out, indent=1))
