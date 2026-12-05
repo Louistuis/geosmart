@@ -65,10 +65,10 @@ vo = Volume(co)  → = vo = 12.57
 pr = Prism((0, 0, 0), (2, 0, 0), (0, 2, 0), (0, 0, 3))
 vr = Volume(pr)  → = vr = 6
 ```
-Net of a cube (its value is the net's area):
+Net of a cube:
 ```ggb
 k = Cube((0, 0, 0), (2, 0, 0))
-nk = Net(k, 1)  → =
+nk = Net(k, 1)  → its value is the area of the net, 24
 ```
 Surfaces:
 ```ggb

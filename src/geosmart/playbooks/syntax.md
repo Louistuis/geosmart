@@ -62,7 +62,7 @@ C = (0, 1)
 n1 = ln(exp(2))  → = n1 = 2
 n2 = lg(1000)  → = n2 = 3
 n3 = log(2, 8)  → = n3 = 3
-rd = round(3.14159, 2)  → =
+rd = round(3.14159, 2)  → = rd = 3.14
 ```
 Lists and sequences:
 ```ggb
@@ -107,7 +107,7 @@ sqrt(8)  → = 2sqrt(2)
 2^100  → = 1267650600228229401496703205376
 sin(pi/3)  → = 1 / 2 sqrt(3)
 Numeric(sqrt(8), 12)  → = 2.82842712475
-Simplify(ab - a b)  → =
+Simplify(ab - a b)  → = -a b + ab
 ```
 ```ggb
 d1 = 1/3 + 1/6  → = d1 = 0.5

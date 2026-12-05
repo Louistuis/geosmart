@@ -26,8 +26,8 @@ SetValue(a, 3)
 SetLineThickness(c, 7)
 SetCaption(c, "radius a")
 cb = Checkbox({c})  → = cb = true
-bt = Button("Reset")  → =
-ib = InputBox(a)  → =
+bt = Button("Reset")  → = bt
+ib = InputBox(a)  → = 3
 ```
 Live text and LaTeX:
 ```ggb
