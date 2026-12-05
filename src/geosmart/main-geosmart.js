@@ -9,6 +9,11 @@ const path = require('path');
 const fs = require('fs');
 
 const headless = process.env.GEOSMART_HEADLESS === '1';
+// Test switches (debug port, test keys, mock servers, storage overrides) only
+// count in a headless test run; anywhere else they are removed before any
+// provider reads them, so a stray environment cannot redirect keys or open a port.
+const TEST_ENV = /^GEOSMART_(DEBUG_PORT|TEST_KEY\w*|TEST_STORE|\w*BASE_URL|CHATGPT_AUTH_URL|FORCE_SAFESTORAGE|MEMORY_SECRETS|SHOT_DIR)$/;
+if (!headless) for (const k of Object.keys(process.env)) if (TEST_ENV.test(k)) delete process.env[k];
 if (process.env.GEOSMART_DEBUG_PORT) {
     app.commandLine.appendSwitch('remote-debugging-port', process.env.GEOSMART_DEBUG_PORT);
 }
