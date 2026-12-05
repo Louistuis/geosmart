@@ -1,11 +1,3 @@
-<!--
-DRAFT. GitHub release body for v3.0.0. Not published.
-Release title: GeoSmart 3.0
-Tag: v3.0.0
-Attach: GeoSmart-macOS.zip and GeoSmart-Windows.zip (exact names, the setup scripts depend on them).
-Check every box in claims.md before publishing. Remove this comment.
--->
-
 # GeoSmart 3.0
 
 GeoSmart puts an AI assistant inside the GeoGebra Classic 6 desktop app on macOS and Windows. It is free and open source (MIT). Use your ChatGPT plan through the official Sign in with ChatGPT, or your own Claude, OpenAI or Gemini API key.
@@ -47,6 +39,12 @@ Version 3 is a major update. The AI now plans its work, computes exactly, checks
 - Long runs stay reliable on all four providers.
 - The side panel, the quick-ask command palette and the settings are reworked, in English and Norwegian.
 - The site at [gs.lou15.com](https://gs.lou15.com) is redesigned.
+
+## Security: please update
+
+- **Fixed in 3.0: links in AI answers could carry script.** In 2.0.2 and earlier, a crafted Markdown link in a reply (for example one planted in a shared `.ggb` file the AI read) could add an event handler to the page. Links are now built from checked https URLs only, and GeoSmart handles every link click itself, also while a reply is still streaming.
+- The page bridge now only answers GeoGebra's own page, keys and sign-in can only change while settings are open, and the GeoGebra window can no longer be navigated away to a web page.
+- The one-line installers now download this exact version and refuse to run if its SHA-256 does not match the value pinned on the site.
 
 Full history: [CHANGELOG.md](https://github.com/Louistuis/geosmart/blob/main/CHANGELOG.md).
 
