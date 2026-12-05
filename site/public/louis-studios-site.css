@@ -264,7 +264,7 @@ kbd { display: inline-grid; place-items: center; min-width: 34px; height: 34px; 
 .steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px clamp(20px, 3vw, 40px); margin-top: clamp(32px, 4vw, 48px); counter-reset: s; }
 .steps li { display: grid; align-content: start; gap: 6px; padding-top: 18px; border-top: var(--hair) solid var(--ls-line); counter-increment: s; font-size: 16px; line-height: 1.5; }
 .steps li::before { content: counter(s, decimal-leading-zero); font: 500 13px/1 var(--ls-font-mono); color: var(--gs-accent-ink); letter-spacing: .02em; margin-bottom: 6px; }
-.steps .sub { display: block; margin-top: 4px; font-size: 14px; color: var(--ls-muted); }
+.steps .sub { display: block; margin-top: 4px; font-size: 14px; color: var(--ls-muted); text-wrap: pretty; }
 .steps kbd { height: 28px; min-width: 28px; padding: 0 10px; font-size: 12px; vertical-align: 1px; }
 .aside { margin-top: clamp(28px, 4vw, 40px); font-size: 15px; line-height: 1.7; color: var(--ls-muted); text-align: center; }
 .aside code, .qs code { padding: 3px 10px; -webkit-box-decoration-break: clone; box-decoration-break: clone; border-radius: 6px; background: var(--ls-raised); color: var(--ls-ink); font-size: .88em; overflow-wrap: anywhere; }
