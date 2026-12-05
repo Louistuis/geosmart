@@ -115,46 +115,9 @@ const read = [
             offset: int('Steps to skip (default 0).', { minimum: 0 }),
             limit: int('Steps to return, 1 to 150 (default 60).', { minimum: 1, maximum: 150 }),
         }),
-    tool('export_view',
-        'A sharper or closer picture than look. view "graphics" (default) can zoom on given objects or on a region for this picture only, without moving the user\'s view: use it to check a tangency, an intersection, a label or small details. "graphics2" and "3d" export those views whole (they must be open). "app" is every open GeoGebra view exactly as drawn, including Spreadsheet and CAS, without the AI panel. One image per call.',
-        {
-            view: str('graphics (default), graphics2, 3d or app.', { enum: ['graphics', 'graphics2', '3d', 'app'] }),
-            objects: list('Graphics 1 only: zoom so these objects fill the picture (1 to 20 names). Lines and graphs are framed by the part inside the current window.', { maxItems: 20 }),
-            region: { type: 'object', description: 'Graphics 1 only: exact window to draw, in graph coordinates. The shorter side is extended to keep the user\'s axis ratio.', properties: { xmin: { type: 'number' }, xmax: { type: 'number' }, ymin: { type: 'number' }, ymax: { type: 'number' } }, required: ['xmin', 'xmax', 'ymin', 'ymax'], additionalProperties: false },
-            padding: num('Margin around "objects" as a fraction of their size, 0 to 5 (default 0.25).', { minimum: 0, maximum: 5 }),
-            scale: num('Pixel density, 0.5 to 4 (default 2; capped so the picture stays under about 2000 px).', { minimum: 0.5, maximum: 4 }),
-        }),
-    tool('filmstrip',
-        'See how the construction changes with a slider: sets a free number to several values, draws Graphics 1 for each, and returns one picture with the frames side by side, each labelled with the value. The slider is put back afterwards. Use it to check dynamic behaviour (a locus, a tangent that should follow a point, a family of curves) without running an animation.',
-        {
-            object: str('Name of a slider or free number.'),
-            values: { type: 'array', items: { type: 'number' }, description: '2 to 8 values to show. Or use from, to, frames.', maxItems: 8 },
-            from: num('First value (with "to").'),
-            to: num('Last value.'),
-            frames: int('Number of evenly spaced frames from "from" to "to", 2 to 8 (default 4).', { minimum: 2, maximum: 8 }),
-            scale: num('Size of each frame relative to the view, 0.2 to 2 (default fits about 500 px a frame).', { minimum: 0.2, maximum: 2 }),
-        }, ['object']),
     tool('user_activity',
         'What the user has been doing by hand: the objects selected right now, the active tool, the net changes since your last turn ended (added, deleted, changed), and a time-ordered log of their actions (added, deleted, changed with from and to, renamed, selected, clicked, tool chosen, undo, redo). Your own edits are not in the log. Call it when the user says "this", "what I just made", "the point I moved", or when you should react to their work rather than a description of it.',
         { limit: int('Most recent events to return, 1 to 100 (default 40).', { minimum: 1, maximum: 100 }) }),
-    tool('wait_for_user',
-        'Interactive tutoring: show a short instruction on the canvas and wait until the user does something there, then get what they did. First say in your reply what you want them to try, then call this. until: "create" (they make a new object, optionally of a given type), "move" (they drag the named point or slider; you get from and to), "select" or "click" (they pick an object, optionally the named one), "delete", "condition" (a boolean GeoGebra expression becomes true, for example "Distance(A, B) == 5" or "AreParallel(a, b)"), or "any" (any change). The user can press Skip; the call also ends after timeout_s. Returns { happened, ... , events }. If happened is false do not wait again: ask in your reply.',
-        {
-            message: str('What to do, shown on the canvas in the user\'s language, at most 140 characters. Example: "Drag point A until the triangle is right-angled".'),
-            until: str('create, move, select, click, delete, condition or any.', { enum: ['create', 'move', 'select', 'click', 'delete', 'condition', 'any'] }),
-            object: str('The object to move, select, click or delete (required for "move").'),
-            type: str('For "create" and "select": only count objects of this GeoGebra type, for example "point", "line", "circle", "polygon".'),
-            condition: str('For "condition": a boolean GeoGebra expression checked after each user change.'),
-            timeout_s: num('Seconds to wait, 3 to 240 (default 90).', { minimum: 3, maximum: 240 }),
-        }, ['message', 'until']),
-    tool('highlight',
-        'Point at objects on the canvas while you explain: a glowing outline along each curve, line or polygon and a pulsing ring on each point in Graphics 1, with an optional short note beside them. It fades after "seconds", is replaced by the next highlight call, and is not part of the construction (nothing to undo). Use it whenever your reply refers to a specific object the user has to find ("this tangent", "the angle at B"). clear: true removes it at once.',
-        {
-            objects: list('1 to 8 object names to point at.', { maxItems: 8 }),
-            note: str('Short note shown beside the first object, at most 90 characters, in the user\'s language.'),
-            seconds: num('How long it stays, 1 to 120 (default 12).', { minimum: 1, maximum: 120 }),
-            clear: bool('true with no objects: remove all highlights now.'),
-        }),
 ];
 
 const edit = [
@@ -230,15 +193,15 @@ const edit = [
             background: str('Background colour, hex like "#FFF8E1".'),
         }, ['text']),
     tool('set_script',
-        'Attach, replace or remove a script on an object, and get back the scripts it now has. on "click" runs when the user clicks the object; on "update" runs whenever its value changes. language "ggbscript" (default) is GeoGebra commands, one per line; "javascript" may call ggbApplet methods. An empty script removes it. Use it to make constructions interactive: click a point to reset, a slider that drives several values, a button built with add_control.',
+        'Attach or replace a script on an object, and get back the scripts it now has. on "click" runs when the user clicks the object; on "update" runs whenever its value changes. language "ggbscript" (default) is GeoGebra commands, one per line; "javascript" may call ggbApplet methods. Removing a script is not supported (GeoGebra keeps the old one): replace it instead. Use it to make constructions interactive: click a point to reset, a slider that drives several values, a button built with add_control.',
         {
             name: str('Object to script.'),
             on: str('click or update.', { enum: ['click', 'update'] }),
             language: str('ggbscript (default) or javascript.', { enum: ['ggbscript', 'javascript'] }),
-            script: str('The script text; "" removes the script.'),
+            script: str('The script text (not empty).'),
         }, ['name', 'on', 'script']),
     tool('animate',
-        'Start, stop or check animation. action "start" with objects: turns animation on for those sliders (or points on paths), optionally with a speed and mode, and starts playing. "stop" with objects removes them from the animation; "stop" alone pauses everything. "status" lists what is animating and whether it is running. To see several positions at once without playing, use filmstrip.',
+        'Start, stop or check animation. action "start" with objects: turns animation on for those sliders (or points on paths), optionally with a speed and mode, and starts playing. "stop" with objects removes them from the animation; "stop" alone pauses everything. "status" lists what is animating and whether it is running.',
         {
             action: str('start, stop or status.', { enum: ['start', 'stop', 'status'] }),
             objects: list('Sliders or points on paths.', { maxItems: 20 }),
@@ -271,12 +234,10 @@ Do the mathematics with the tools, never in your head:
 - Heavy topics all run through build, evaluate and cas_batch with ordinary commands: matrices ({{1,2},{3,4}}, Invert, Determinant, Eigenvalues in CAS), sequences and series (Sequence, Sum, Product, TaylorPolynomial), statistics (Mean, SD, Median, Q1, Q3, Normal, Binomial, TTest), loci (Locus, LocusEquation, Envelope), 3D (open the view with setPerspective "AGT", then Sphere, Plane, Surface), complex numbers (3 + 4ί), vectors.
 
 See what you made:
-- look for a quick check. export_view with objects or region zooms in for one picture without moving the user's view. filmstrip shows several slider positions in one picture. view_state tells you which views are open.
+- look for a quick check. view_state tells you which views are open.
 
 Work with the user, not just for them:
 - user_activity tells you what the user selected, built, moved or deleted since your last turn. Use it when they say "this" or "what I just did".
-- highlight points at the objects you are talking about. Use it when explaining a figure.
-- wait_for_user lets you ask the user to drag, click or build something and react to what they do. Good for teaching: ask, wait, then respond to their attempt. One wait at a time, and tell them what to do in your reply first.
 - For interactive figures use add_control (slider, checkbox, button, input box, dropdown), set_script, set_properties (show_if, dynamic_color, layers) and place_text (corner-pinned results and legends, LaTeX).`;
 
 module.exports = { read, edit, prompt };

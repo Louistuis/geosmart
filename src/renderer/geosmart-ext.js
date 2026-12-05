@@ -1389,10 +1389,10 @@
         if (script) cur[on] = { language, script }; else delete cur[on];
         return mergeElement(name, (xml) => {
             for (const lang of ['ggbscript', 'javascript']) {
-                const parts = [];
-                if (cur.click && cur.click.language === lang) parts.push(`val="${xmlEsc(cur.click.script)}"`);
-                if (cur.update && cur.update.language === lang) parts.push(`onUpdate="${xmlEsc(cur.update.script)}"`);
-                xml = setTag(xml, lang, parts.length ? parts.join(' ') : null);
+                // GeoGebra merges XML, so a dropped tag keeps the old script: write empty attributes instead.
+                const click = cur.click && cur.click.language === lang ? xmlEsc(cur.click.script) : '';
+                const upd = cur.update && cur.update.language === lang ? xmlEsc(cur.update.script) : '';
+                xml = setTag(xml, lang, click || upd || new RegExp('<' + lang + '\\b').test(xml) ? `val="${click}" onUpdate="${upd}"` : null);
             }
             return xml;
         });
@@ -1403,6 +1403,7 @@
         const on = arg(input, 'on', 'enum', { of: ['click', 'update'], req: true });
         const language = arg(input, 'language', 'enum', { of: ['ggbscript', 'javascript'], def: 'ggbscript' });
         const script = arg(input, 'script', 'string', { req: true, empty: true, max: 6000 });
+        if (!script.trim()) fail('An empty script is not accepted: removing scripts does not work in this GeoGebra build. Replace the script with another one instead.');
         if (!exists(name)) fail(`No object named "${name}".`);
         aiDepth++;
         let changed;
