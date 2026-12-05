@@ -30,6 +30,7 @@ const MAX_STEPS = 80; // long, hard runs; the panel sees each step as `progress`
 let EXT = { read: [], edit: [], prompt: '' };
 try { EXT = Object.assign(EXT, require('./ext-tools.js')); } catch (e) { console.error('GeoSmart ext tools', e); }
 const HOST = require('./host-tools.js');
+const GUARD = require('./guard.js');
 
 // ---------- settings ----------
 let store = null;
@@ -425,21 +426,26 @@ function askUser(s, emit, signal, q) {
     });
 }
 
+// The caller (the ask handler) has already set s.running; every way out of
+// here clears it.
 async function runAgent(wc, runId, userText, context) {
     const s = session(wc);
-    if (s.running) { send(wc, runId, 'error', { message: 'The AI is already working on something. Stop it first.' }); return; }
+    s.running = true;
+    const controller = new AbortController();
+    s.abort = controller;
     const all = getSettings();
     const P = PROVIDERS[all.provider];
     const settings = providerSettings(all);
-    const key = P.needsKey ? await getKey(P.id) : null;
-    if (P.needsKey && !key) { send(wc, runId, 'needs-key', { provider: P.name }); return; }
-    if (!P.needsKey && P.available && !(await P.available()).ok) { send(wc, runId, 'needs-key', { provider: P.name, signIn: true }); return; }
+    let key = null;
+    try {
+        key = P.needsKey ? await getKey(P.id) : null;
+        if (P.needsKey && !key) { send(wc, runId, 'needs-key', { provider: P.name }); s.running = false; s.abort = null; return; }
+        if (!P.needsKey && P.available && !(await P.available()).ok) { send(wc, runId, 'needs-key', { provider: P.name, signIn: true }); s.running = false; s.abort = null; return; }
+    } catch (e) { send(wc, runId, 'error', { message: friendlyError(P, e) }); s.running = false; s.abort = null; return; }
+    if (controller.signal.aborted) { send(wc, runId, 'stopped', { edited: false }); s.running = false; s.abort = null; return; }
     if (s.provider !== P.id) { s.messages = []; s.turns = []; s.extra = {}; s.provider = P.id; }
 
     const tools = toolList(settings.allowEdits);
-    const controller = new AbortController();
-    s.abort = controller;
-    s.running = true;
     const startLen = s.messages.length;
     s.turns.push({ runId, start: startLen, extra: Object.assign({}, s.extra) });
     send(wc, runId, 'start', { model: P.modelLabel(settings), effort: settings.effort, provider: P.name });
@@ -486,11 +492,32 @@ async function runAgent(wc, runId, userText, context) {
 }
 
 // ---------- IPC ----------
+// Every geosmart:* channel answers only GeoGebra's own page in the top frame
+// (guard.trustedFrame). Changing a key, the provider, edits or the ChatGPT
+// sign-in also needs the panel to have reported its settings view open with
+// settingsOpen(true); until a window first reports either way, it is allowed.
+const openLimit = GUARD.makeLimiter(3, 4000);
+function openLink(url) {
+    const u = GUARD.httpsUrl(url);
+    if (!u || !openLimit()) return false;
+    shell.openExternal(u);
+    return true;
+}
+function settingsLocked(wc) { return session(wc).settingsOpen === false; }
+const LOCKED = 'Open AI Settings to change this.';
 let wired = false;
 function wireIpc() {
     if (wired) return;
     wired = true;
-    ipcMain.handle('geosmart:getSettings', async () => {
+    const handle = (name, fn) => ipcMain.handle('geosmart:' + name, (e, ...args) => {
+        if (!GUARD.trustedFrame(e && e.senderFrame)) {
+            console.warn('GeoSmart: refused', name, 'from', GUARD.frameUrl(e));
+            throw new Error('GeoSmart: not allowed from this page.');
+        }
+        return fn(e, ...args);
+    });
+    handle('settingsOpen', (e, open) => { session(e.sender).settingsOpen = !!open; return true; });
+    handle('getSettings', async () => {
         const st = getSettings();
         const providers = {};
         for (const [id, P] of Object.entries(PROVIDERS)) {
@@ -515,14 +542,27 @@ function wireIpc() {
             keyStore: useKeychain ? 'macOS Keychain' : (process.platform === 'win32' ? 'Windows (encrypted for your user account)' : 'encrypted local storage'),
         });
     });
-    ipcMain.handle('geosmart:setSettings', (_e, partial) => setSettings(partial));
-    ipcMain.handle('geosmart:setKey', async (_e, provider, key) => {
+    handle('setSettings', (e, partial) => {
+        const refused = settingsLocked(e.sender) ? GUARD.gatedChanges(partial, getSettings()) : [];
+        if (!refused.length) return setSettings(partial);
+        const rest = Object.assign({}, partial);
+        for (const k of refused) delete rest[k];
+        return Object.assign({}, setSettings(rest), { refused, message: LOCKED }); // a copy: never stored
+    });
+    handle('setKey', async (e, provider, key) => {
+        if (settingsLocked(e.sender)) throw new Error(LOCKED);
+        if (!KEY_SLOTS[provider] || provider === 'chatgpt') throw new Error('This provider has no key.');
         key = String(key || '').trim();
         await storeKey(provider, key);
         return { ok: true, keyHint: '…' + key.slice(-4) };
     });
-    ipcMain.handle('geosmart:clearKey', async (_e, provider) => { await deleteKey(provider); return { ok: true }; });
-    ipcMain.handle('geosmart:testKey', async (_e, provider, candidate) => {
+    handle('clearKey', async (e, provider) => {
+        if (settingsLocked(e.sender)) return { ok: false, message: LOCKED };
+        if (!KEY_SLOTS[provider] || provider === 'chatgpt') return { ok: false, message: 'This provider has no key.' };
+        await deleteKey(provider);
+        return { ok: true };
+    });
+    handle('testKey', async (_e, provider, candidate) => {
         const P = PROVIDERS[provider];
         if (!P) return { ok: false, message: 'Unknown provider.' };
         const key = P.needsKey ? (String(candidate || '').trim() || await getKey(provider)) : null;
@@ -533,24 +573,34 @@ function wireIpc() {
             return { ok: false, message: friendlyError(P, e) };
         }
     });
-    ipcMain.handle('geosmart:chatgptSignIn', async () => {
-        try { return await PROVIDERS.chatgpt.signIn(); } catch (e) { return { ok: false, message: friendlyError(PROVIDERS.chatgpt, e) }; }
+    handle('chatgptSignIn', async (e) => {
+        if (settingsLocked(e.sender)) return { ok: false, message: LOCKED };
+        if (!PROVIDERS.chatgpt) return { ok: false, message: 'ChatGPT is not available.' };
+        try { return await PROVIDERS.chatgpt.signIn(); } catch (err) { return { ok: false, message: friendlyError(PROVIDERS.chatgpt, err) }; }
     });
-    ipcMain.handle('geosmart:chatgptSignOut', () => PROVIDERS.chatgpt.signOut());
-    ipcMain.handle('geosmart:ask', (e, payload) => {
+    handle('chatgptSignOut', (e) => {
+        if (settingsLocked(e.sender)) return { ok: false, message: LOCKED };
+        return PROVIDERS.chatgpt ? PROVIDERS.chatgpt.signOut() : { ok: true };
+    });
+    handle('ask', (e, payload) => {
         const runId = String(Date.now()) + Math.random().toString(36).slice(2, 7);
+        const s = session(e.sender);
+        // Checked and claimed here, before any await, so two quick asks can
+        // never both start a run.
+        if (s.running) { send(e.sender, runId, 'error', { message: 'The AI is already working on something. Stop it first.', busy: true }); return runId; }
+        s.running = true;
         runAgent(e.sender, runId, String(payload && payload.text || ''), payload && payload.context ? String(payload.context) : '');
         return runId;
     });
-    ipcMain.handle('geosmart:stop', (e) => { const s = session(e.sender); if (s.abort) s.abort.abort(); return true; });
-    ipcMain.handle('geosmart:newChat', (e) => { const s = session(e.sender); if (s.abort) s.abort.abort(); s.messages = []; s.turns = []; s.extra = {}; s.saved = new Map(); return true; });
-    ipcMain.handle('geosmart:answer', (e, id, value) => {
+    handle('stop', (e) => { const s = session(e.sender); if (s.abort) s.abort.abort(); return true; });
+    handle('newChat', (e) => { const s = session(e.sender); if (s.abort) s.abort.abort(); s.messages = []; s.turns = []; s.extra = {}; s.saved = new Map(); return true; });
+    handle('answer', (e, id, value) => {
         const fn = session(e.sender).asks.get(String(id));
         if (!fn) return false;
         fn(value == null ? null : String(value).slice(0, 4000));
         return true;
     });
-    ipcMain.handle('geosmart:capabilities', async () => {
+    handle('capabilities', async () => {
         const editNames = new Set(EXT.edit.map((t) => t.name));
         const ready = await HOST.ready();
         return {
@@ -560,7 +610,7 @@ function wireIpc() {
         };
     });
     // Editing or retrying an earlier question: forget it and every later turn.
-    ipcMain.handle('geosmart:truncate', (e, runIds) => {
+    handle('truncate', (e, runIds) => {
         const s = session(e.sender);
         if (s.running || !Array.isArray(runIds)) return false;
         const idx = s.turns.findIndex((t) => runIds.includes(t.runId));
@@ -570,16 +620,16 @@ function wireIpc() {
         s.turns.length = idx;
         return true;
     });
-    ipcMain.handle('geosmart:openExternal', (_e, url) => { if (/^https:\/\//.test(url)) shell.openExternal(url); });
+    handle('openExternal', (_e, url) => openLink(url));
     if (headless && process.env.GEOSMART_SHOT_DIR) {
-        ipcMain.handle('geosmart:shot', async (e, name) => {
+        handle('shot', async (e, name) => {
             const win = BrowserWindow.fromWebContents(e.sender);
             const img = await win.webContents.capturePage(undefined, { stayHidden: true });
             const file = path.join(process.env.GEOSMART_SHOT_DIR, String(name).replace(/[^a-z0-9_-]/gi, '_') + '.png');
             fs.writeFileSync(file, img.toPNG());
             return file;
         });
-        ipcMain.handle('geosmart:quit', () => setTimeout(() => app.exit(0), 50));
+        handle('quit', () => setTimeout(() => app.exit(0), 50));
     }
 }
 
@@ -588,7 +638,7 @@ function wireIpc() {
 // goes to the user's browser instead when it is https, and nowhere otherwise.
 function guardNavigation(wc) {
     const local = (url) => /^(app|file):/i.test(String(url)); // GeoGebra's page is app://, its files file://
-    const outside = (url) => { if (/^https:\/\//i.test(String(url))) shell.openExternal(url); };
+    const outside = (url) => { openLink(String(url)); };
     wc.on('will-navigate', (e, url) => { if (!local(url)) { e.preventDefault(); outside(url); } });
     wc.setWindowOpenHandler(({ url }) => { if (local(url)) return { action: 'allow' }; outside(url); return { action: 'deny' }; });
 }

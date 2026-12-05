@@ -29,12 +29,13 @@ G.attach({ webContents: { setBackgroundThrottling() {}, on() {}, setWindowOpenHa
 
 const events = [];
 const pageCalls = [];
+const FRAME = { url: 'app://html/classic.html?&lang=en_US', parent: null };
 const wc = {
     id: 1, isDestroyed: () => false, once() {},
-    send: (ch, ev) => { if (ch !== 'geosmart:event') return; events.push(ev); if (ev.type === 'ask-user') setTimeout(() => Promise.resolve(handlers['geosmart:answer']({ sender: wc }, ev.id, 'Radians')).then((r) => events.push({ type: 'answered', ok: r })), 50); },
+    send: (ch, ev) => { if (ch !== 'geosmart:event') return; events.push(ev); if (ev.type === 'ask-user') setTimeout(() => Promise.resolve(handlers['geosmart:answer']({ sender: wc, senderFrame: FRAME }, ev.id, 'Radians')).then((r) => events.push({ type: 'answered', ok: r })), 50); },
     executeJavaScript: async (code) => { pageCalls.push(code.slice(0, 80)); return { ok: true, result: 'page ok', summary: 'ok' }; },
 };
-const e = { sender: wc };
+const e = { sender: wc, senderFrame: FRAME };
 let pass = 0, fail = 0;
 const ok = (n, c, d) => { if (c) pass++; else { fail++; console.log('FAIL', n, d === undefined ? '' : JSON.stringify(d).slice(0, 600)); } };
 const mock = spawn(process.execPath, [path.join(ROOT, 'tools/mock-api.mjs'), PORT, '/dev/null', 'full'], { stdio: 'ignore' });
