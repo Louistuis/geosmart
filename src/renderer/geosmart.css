@@ -396,6 +396,9 @@ kbd.gs-kbd + kbd.gs-kbd { margin-left: 2px; }
 .gs-status.waiting .gs-pulse i { animation: none; opacity: 1; }
 .gs-status.waiting .gs-pulse i:nth-child(n+2) { display: none; }
 .gs-status.waiting .gs-status-text { animation: none; color: var(--gs-ink); }
+/* A retry wait: still, muted dots; the line counts down on the right. */
+.gs-status.retry .gs-pulse i { animation: none; opacity: 0.35; background: var(--gs-ink-3); }
+.gs-status.retry .gs-status-text { animation: none; }
 
 .gs-ended { display: flex; align-items: center; gap: 7px; font-size: 12.5px; line-height: 1.4; color: var(--gs-ink-3); }
 .gs-ended-ic svg { width: 13px; height: 13px; display: block; }

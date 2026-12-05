@@ -119,6 +119,9 @@
             plan: 'Plan', planCount: (d, n) => `${d} of ${n}`, planDone: (n) => `${n} of ${n} done`, show: 'Show', hide: 'Hide',
             askTitle: 'Question for you', skip: 'Skip', skipped: 'Skipped', notAnswered: 'Not answered', orType: 'Or type your own answer below.', typeBelow: 'Type your answer below.',
             planState: { done: 'Done: ', active: 'Now: ', pending: 'To do: ' }, failedSr: 'Failed: ',
+            retryWhy: { rate: (p) => `${p} is limiting requests`, busy: (p) => `${p} is busy`, server: (p) => `${p} had a server error`, network: (p) => `Lost the connection to ${p}`, other: (p) => `${p} did not answer` },
+            retrying: 'trying again', retryMeta: (s, a, m) => (s > 0 ? `in ${s} s · ${a} of ${m}` : `${a} of ${m}`), theAI: 'The AI',
+            busyRefused: 'The last answer is still stopping. Try again in a moment.',
             result: 'Answer', copy: 'Copy', copied: 'Copied', checked: 'Checked', checkFailed: 'Check did not pass',
             changed: 'Changed your construction', added: (n) => (n === 1 ? '1 new object' : `${n} new objects`), removed: (n) => `${n} removed`,
             undo: 'Undo', undone: 'Undone', undoTitle: 'Undo everything this reply changed',
@@ -219,6 +222,9 @@
             plan: 'Plan', planCount: (d, n) => `${d} av ${n}`, planDone: (n) => `${n} av ${n} ferdig`, show: 'Vis', hide: 'Skjul',
             askTitle: 'Spørsmål til deg', skip: 'Hopp over', skipped: 'Hoppet over', notAnswered: 'Ikke besvart', orType: 'Eller skriv ditt eget svar under.', typeBelow: 'Skriv svaret ditt under.',
             planState: { done: 'Ferdig: ', active: 'Nå: ', pending: 'Gjenstår: ' }, failedSr: 'Feilet: ',
+            retryWhy: { rate: (p) => `${p} begrenser forespørslene`, busy: (p) => `${p} er opptatt`, server: (p) => `${p} hadde en serverfeil`, network: (p) => `Mistet forbindelsen til ${p}`, other: (p) => `${p} svarte ikke` },
+            retrying: 'prøver igjen', retryMeta: (s, a, m) => (s > 0 ? `om ${s} s · ${a} av ${m}` : `${a} av ${m}`), theAI: 'KI-en',
+            busyRefused: 'Det forrige svaret holder fortsatt på å stoppe. Prøv igjen om litt.',
             result: 'Svar', copy: 'Kopier', copied: 'Kopiert', checked: 'Sjekket', checkFailed: 'Sjekken gikk ikke gjennom',
             changed: 'Endret konstruksjonen din', added: (n) => (n === 1 ? '1 nytt objekt' : `${n} nye objekter`), removed: (n) => `${n} fjernet`,
             undo: 'Angre', undone: 'Angret', undoTitle: 'Angre alt dette svaret endret',
@@ -776,10 +782,23 @@
     const EMPTY_EX = ['draw', 'solve', 'check', 'hard'];
     // Keep a coordinate pair like (1, −3) on one line when the text wraps.
     const keepPairs = (s) => s.replace(/\(([^()\s]+), ([^()\s]+)\)/g, '($1,\u00a0$2)');
-    // Settings changed outside the settings sheet (chips, palette, model menu). If the main
-    // process refuses them (it may only take changes while the sheet is open), open the sheet.
+    // Settings changed outside the settings sheet: the edits chip, the palette, the model
+    // menu and the effort and theme controls, each only ever on the user's own click on
+    // that control. Main takes edits and provider only while AI Settings is reported
+    // open, so for those two the panel opens the gate for this one change and closes it
+    // again (unless the sheet itself is open). If main still refuses, nothing was saved:
+    // the caller redraws from the stored settings and AI Settings opens instead.
     async function changeSetting(partial) {
-        try { const r = await host.setSettings(partial); if (r !== false) return true; } catch (e) { /* refused */ }
+        const lift = ('allowEdits' in partial || 'provider' in partial) && !sheetOpen();
+        let r = false;
+        try {
+            if (lift) await tellSettingsOpen(true);
+            r = await host.setSettings(partial);
+        } catch (e) { r = false; } finally {
+            if (lift && !sheetOpen()) await tellSettingsOpen(false);
+        }
+        if (r !== false && !(r && Array.isArray(r.refused) && r.refused.length)) return true;
+        await refreshSettings();
         openSettings();
         return false;
     }
@@ -833,7 +852,7 @@
         ui.input.addEventListener('keydown', (e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
         });
-        ui.sendBtn = h('button', { class: 'gs-send idle', html: ICON.send, onclick: () => (sendMode() === 'stop' ? host.stop() : submit()) });
+        ui.sendBtn = h('button', { class: 'gs-send idle', html: ICON.send, onclick: () => (sendMode() === 'stop' ? stopRun() : submit()) });
 
         // Drag the left edge to make the panel narrower or wider.
         ui.resizer = h('div', { class: 'gs-resizer', role: 'separator', 'aria-orientation': 'vertical', 'aria-label': T.resize, title: T.resize, tabindex: '0' });
@@ -1009,7 +1028,14 @@
                 const on = pid === s.provider && s.models[pid] === mid;
                 popEl.append(h('button', { class: 'gs-pop-item' + (on ? ' on' : '') + (ok ? '' : ' locked'), role: 'menuitemradio', 'aria-checked': String(on),
                     html: `<span>${esc(label)}</span>${ICON.check.replace('<svg ', '<svg class="gs-check" ')}`,
-                    onclick: async () => { if (!ok) { await changeSetting({ provider: pid, models: { [pid]: mid } }); if (pid !== s.provider && turns.length) await newChat(); closePop(); openSettings(); return; } pick(pid, mid); } }));
+                    onclick: async () => {
+                        if (ok) { pick(pid, mid); return; }
+                        // Not set up yet: switch to it and open AI Settings to add the key or sign in.
+                        const saved = await changeSetting({ provider: pid, models: { [pid]: mid } });
+                        if (saved && pid !== s.provider && turns.length) await newChat();
+                        closePop();
+                        openSettings();
+                    } }));
             }
         }
         popEl.append(h('hr'), h('div', { class: 'gs-pop-label' }, T.effort));
@@ -1141,6 +1167,7 @@
     function askOrKeep(text, target) {
         if (!currentRun) { ask(text, target); return; }
         togglePanel(true);
+        if (target) setContextChip(target);
         ui.input.value = text;
         autosize();
         syncSend();
@@ -1160,7 +1187,7 @@
         const cmds = [];
         // The fifth field marks the few commands listed before anything is typed;
         // the rest show up as soon as their name is typed.
-        if (currentRun) cmds.push([ICON.stop, T.wStop, () => host.stop(), `${MOD}.`, true]);
+        if (currentRun) cmds.push([ICON.stop, T.wStop, () => stopRun(), `${MOD}.`, true]);
         cmds.push([ICON.plus, T.newChat, () => { togglePanel(true); newChat(); }, `${SHIFT_MOD}K`, true],
             [ICON.panel, T.cPanel, () => togglePanel(), `${MOD}J`, true],
             [ICON.explain, T.whatCan, () => toggleCaps(true), null, true],
@@ -1318,6 +1345,7 @@
             textEl: null, textBuf: '', allText: '', thinkEl: null, thinkBuf: '',
             tools: new Map(), running: [], cards: [], stepCount: 0, progress: null,
             plan: null, asks: new Map(), ask: null, results: new Map(), lastResult: null, looseChecks: [], before,
+            context: null, attempt: null, retry: null, busyTries: 0, busyWait: 0,
         };
         r.timer = setInterval(() => { if (currentRun === r) updateStatus(r); else clearInterval(r.timer); }, 1000);
         scrollDown(true);
@@ -1340,7 +1368,68 @@
         togglePanel(true);
         const context = buildContext(target);
         const r = beginTurn(text, target);
+        r.context = context;
         attachRun(r, await host.ask(text, context));
+    }
+    // The panel never asks while it shows a run, but main may still be winding the
+    // last one down (just after Stop or New chat) and refuse with busy. Ask again in
+    // a moment, a few times, before saying so.
+    function busyAgain(r) {
+        if (r.busyTries >= 10 || r.stepCount || r.textBuf || r.plan) return false;
+        r.busyTries++;
+        r.runId = null;
+        r.queued = [];
+        r.busyWait = setTimeout(async () => {
+            r.busyWait = 0;
+            if (currentRun !== r) return;
+            attachRun(r, await host.ask(r.turn.text, r.context));
+        }, 300);
+        return true;
+    }
+    // Stop, also while the panel is still waiting to ask again after a busy refusal.
+    function stopRun() {
+        const r = currentRun;
+        if (r && r.busyWait) {
+            clearTimeout(r.busyWait);
+            r.busyWait = 0;
+            finishRun(false);
+            r.bot.append(h('div', { class: 'gs-ended' }, h('span', { class: 'gs-ended-ic', 'aria-hidden': 'true', html: ICON.stop }), T.stopped));
+        }
+        host.stop();
+    }
+
+    // Where a model step, or a retried attempt of it, began, so the text and
+    // reasoning a failed attempt already streamed can be taken out again.
+    function markAttempt(r) {
+        r.attempt = { textEl: r.textEl, textBuf: r.textBuf, allLen: r.allText.length, allBreak: r.allTextBreak, thinkLen: r.thinkBuf.length, nodes: new Set(r.bot.children) };
+    }
+    function dropAttempt(r) {
+        const a = r.attempt;
+        if (!a) return;
+        for (const el of [...r.bot.children]) {
+            if (!a.nodes.has(el) && (el.classList.contains('gs-text') || el.classList.contains('gs-think'))) el.remove();
+        }
+        r.textEl = a.textEl && a.textEl.isConnected ? a.textEl : null;
+        r.textBuf = r.textEl ? a.textBuf : '';
+        if (r.textEl) { r.textEl._tail = null; r.textDirty = true; }
+        r.allText = r.allText.slice(0, a.allLen);
+        r.allTextBreak = a.allBreak;
+        r.thinkBuf = r.thinkBuf.slice(0, a.thinkLen);
+        if (r.thinkEl && !r.thinkEl.isConnected) r.thinkEl = null;
+        else if (r.thinkEl) r.thinkDirty = true;
+        scheduleRender();
+    }
+    // A passing API error: the step is tried again after a short wait. One quiet
+    // line, the status line, says so and counts down; nothing stays behind.
+    function retryNotice(r, ev) {
+        if (ev.discardPartial) dropAttempt(r);
+        const why = T.retryWhy[ev.why] || T.retryWhy.other;
+        r.retry = { text: why(String(ev.provider || T.theAI)) + ', ' + T.retrying, attempt: +ev.attempt || 1, max: +ev.max || 1, until: Date.now() + Math.max(0, +ev.seconds || 0) * 1000 };
+        r.status.classList.remove('hidden');
+        r.status.classList.add('retry');
+        markAttempt(r);
+        updateStatus(r);
+        scrollDown();
     }
 
     // The line under a reply while it is being written: what the AI is doing
@@ -1348,6 +1437,7 @@
     function updateStatus(r) {
         let text;
         if (r.ask) text = T.waiting;
+        else if (r.retry) text = r.retry.text;
         else if (r.plan && r.plan.active) text = r.plan.active; // the plan says best what is going on
         else if (r.running.length) text = T.working; // the running step right above says what
         else text = r.phase === 'working' ? T.working : T.thinking;
@@ -1360,7 +1450,8 @@
         if (n > 0) parts.push(p && p.max > 0 && p.step / p.max >= 0.5 ? T.stepOf(p.step, p.max) : T.step(n));
         const secs = Math.round((Date.now() - r.t0) / 1000);
         if (secs >= 3) parts.push(T.secs(secs));
-        const meta = parts.join(' · ');
+        let meta = parts.join(' · ');
+        if (r.retry && !r.ask) meta = T.retryMeta(Math.ceil((r.retry.until - Date.now()) / 1000), r.retry.attempt, r.retry.max);
         if (r.statusMeta.textContent !== meta) r.statusMeta.textContent = meta;
     }
 
@@ -1447,9 +1538,12 @@
         if (!r || !ev) return;
         if (!r.runId) { r.queued.push(ev); return; }
         if (ev.runId !== r.runId) return;
+        // Anything the run does after a retry wait means it is going again.
+        if (r.retry && ev.type !== 'notice') { r.retry = null; r.status.classList.remove('retry'); updateStatus(r); }
         switch (ev.type) {
             case 'start':
                 r.phase = 'thinking';
+                markAttempt(r);
                 updateStatus(r);
                 break;
             case 'thinking-start':
@@ -1527,6 +1621,7 @@
             }
             case 'progress':
                 if (ev.step >= 0) { r.progress = { step: +ev.step || 0, max: +ev.max || 0 }; updateStatus(r); }
+                markAttempt(r);
                 break;
             case 'plan':
                 renderPlan(r, ev.items);
@@ -1541,6 +1636,7 @@
                 renderVerify(r, ev);
                 break;
             case 'notice':
+                if (ev.kind === 'retry') { retryNotice(r, ev); break; }
                 r.bot.insertBefore(note('', ev.message), r.status);
                 break;
             case 'needs-key':
@@ -1549,8 +1645,9 @@
                 openSettings();
                 break;
             case 'error':
+                if (ev.busy && busyAgain(r)) break;
                 finishRun(ev.edited);
-                r.bot.append(note('warn', ev.message, ' ', /key/i.test(ev.message) ? settingsLink() : null));
+                r.bot.append(note('warn', ev.busy ? T.busyRefused : ev.message, ' ', !ev.busy && /key/i.test(ev.message) ? settingsLink() : null));
                 break;
             case 'stopped':
                 finishRun(ev.edited);
@@ -1985,7 +2082,7 @@
     // memory of the chat), then ask again from that point.
     async function resend(turn, text) {
         if (currentRun) {
-            await host.stop();
+            stopRun();
             for (let i = 0; i < 100 && currentRun; i++) await sleep(50);
             if (currentRun) return;
         }
@@ -2138,11 +2235,12 @@
             return wrap;
         };
         const effortNote = h('div', { class: 'gs-help' }, T.effortHelp[s.effort] || '');
-        const save = async (partial) => { await host.setSettings(partial); await refreshSettings(); };
+        const save = async (partial) => { let r = null; try { r = await host.setSettings(partial); } catch (e) { /* refused */ } await refreshSettings(); return r; };
         const toggle = (label, sub, key) => {
             const input = h('input', { type: 'checkbox', class: 'gs-switch', role: 'switch' });
             input.checked = !!s[key];
-            input.addEventListener('change', () => save({ [key]: input.checked }));
+            // Always show what was stored, also if main refused the change.
+            input.addEventListener('change', async () => { await save({ [key]: input.checked }); if (settings) input.checked = !!settings[key]; });
             return h('label', { class: 'gs-toggle' }, h('span', {}, h('span', { class: 'gs-toggle-label' }, label), h('span', { class: 'gs-help' }, sub)), input);
         };
         const order = ['anthropic', 'chatgpt', 'openai', 'gemini'].filter((id) => s.providers[id]);
@@ -2191,9 +2289,10 @@
     const settingsLog = [];
     function tellSettingsOpen(open) {
         if (settingsLog.length < 50) settingsLog.push(!!open);
-        if (typeof host.settingsOpen !== 'function') return;
-        try { const p = host.settingsOpen(!!open); if (p && p.catch) p.catch(() => {}); } catch (e) { /* older main process */ }
+        if (typeof host.settingsOpen !== 'function') return Promise.resolve(false);
+        try { const p = host.settingsOpen(!!open); return p && p.catch ? p.catch(() => false) : Promise.resolve(p); } catch (e) { return Promise.resolve(false); /* older main process */ }
     }
+    const sheetOpen = () => !!(ui.settings && !ui.settings.classList.contains('hidden'));
     function closeSettings() {
         if (ui.settings.classList.contains('hidden')) return;
         ui.settings.classList.add('hidden');
@@ -2301,13 +2400,13 @@
         const items = [];
         if (object) {
             const type = (() => { try { return api().getObjectType(object); } catch (e) { return ''; } })();
-            items.push(menuItem(ICON.explain, T.explain(object), () => ask(T.pExplain(object), target)));
+            items.push(menuItem(ICON.explain, T.explain(object), () => askOrKeep(T.pExplain(object), target)));
             if (/function|curve|conic|parabola|hyperbola|ellipse|circle|polynomial|implicit/.test(type)) {
-                items.push(menuItem(ICON.analyse, T.analyse(object), () => ask(T.pAnalyse(object), target)));
+                items.push(menuItem(ICON.analyse, T.analyse(object), () => askOrKeep(T.pAnalyse(object), target)));
             } else if (/point/.test(type)) {
-                items.push(menuItem(ICON.analyse, T.build(object), () => ask(T.pBuild(object), target)));
+                items.push(menuItem(ICON.analyse, T.build(object), () => askOrKeep(T.pBuild(object), target)));
             } else {
-                items.push(menuItem(ICON.analyse, T.work(object), () => ask(T.pWork(object), target)));
+                items.push(menuItem(ICON.analyse, T.work(object), () => askOrKeep(T.pWork(object), target)));
             }
         } else {
             items.push(menuItem(ICON.draw, T.draw, () => openQuick(target)));
@@ -2357,7 +2456,7 @@
         else if (k === 'k' && e.shiftKey && !IS_MAC) { take(); togglePanel(true); newChat(); }
         else if (k === 'j') { take(); togglePanel(); }
         else if (k === ',' && !IS_MAC) { take(); openSettings(); }
-        else if (k === '.') { if (currentRun) { take(); host.stop(); } }
+        else if (k === '.') { if (currentRun) { take(); stopRun(); } }
     }, true);
     document.addEventListener('keydown', (e) => {
         if (e.key !== 'Escape' || !ui.quick) return;
@@ -2372,12 +2471,14 @@
             case 'ask': openQuick(null); break;
             case 'toggle': togglePanel(); break;
             case 'new': togglePanel(true); newChat(); break;
-            case 'stop': host.stop(); break;
-            case 'explain-all': ask(T.pExplainAll, null); break;
-            case 'check': ask(T.pCheck, null); break;
+            case 'stop': stopRun(); break;
+            case 'explain-all': askOrKeep(T.pExplainAll, null); break;
+            case 'check': askOrKeep(T.pCheck, null); break;
         }
     });
     host.onEvent(onEvent);
+    // Arms main's gate: keys, provider, edits and ChatGPT sign-in change only while AI Settings is open.
+    tellSettingsOpen(false);
 
     // ---------- test hooks ----------
     // Rebuild the whole UI, for switching language or platform labels in a test.
