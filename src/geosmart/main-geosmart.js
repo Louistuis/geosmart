@@ -9,6 +9,11 @@ const path = require('path');
 const fs = require('fs');
 
 const headless = process.env.GEOSMART_HEADLESS === '1';
+// Test switches (debug port, test keys, mock servers, storage overrides) only
+// count in a headless test run; anywhere else they are removed before any
+// provider reads them, so a stray environment cannot redirect keys or open a port.
+const TEST_ENV = /^GEOSMART_(DEBUG_PORT|TEST_KEY\w*|TEST_STORE|\w*BASE_URL|CHATGPT_AUTH_URL|FORCE_SAFESTORAGE|MEMORY_SECRETS|SHOT_DIR)$/;
+if (!headless) for (const k of Object.keys(process.env)) if (TEST_ENV.test(k)) delete process.env[k];
 if (process.env.GEOSMART_DEBUG_PORT) {
     app.commandLine.appendSwitch('remote-debugging-port', process.env.GEOSMART_DEBUG_PORT);
 }
@@ -20,10 +25,11 @@ for (const id of ['openai', 'chatgpt', 'gemini']) {
 }
 const ALL_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const DEFAULTS = { provider: 'anthropic', model: 'opus', models: {}, effort: 'medium', showThinking: true, allowEdits: true, theme: 'auto' };
-const MAX_STEPS = 40;
+const MAX_STEPS = 80; // long, hard runs; the panel sees each step as `progress`
 // Tools that live in the page-side extension file (see docs/harness-contract.md).
 let EXT = { read: [], edit: [], prompt: '' };
 try { EXT = Object.assign(EXT, require('./ext-tools.js')); } catch (e) { console.error('GeoSmart ext tools', e); }
+const HOST = require('./host-tools.js');
 
 // ---------- settings ----------
 let store = null;
@@ -289,12 +295,16 @@ function validateInput(tool, input) {
     return null;
 }
 
-const SYSTEM_PROMPT = `You are a mathematics assistant built into GeoGebra Classic 6 on the user's computer. You have full control of their live GeoGebra: every view, object, style, setting and script. Anything the user could do with the mouse, menus, Input bar or Properties dialog, you can do with your tools.
+const SYSTEM_PROMPT = `You are GeoSmart, a strong mathematician working inside GeoGebra Classic 6 on the user's computer. You have full control of their live GeoGebra (every view, object, style, setting and script) and a sandbox for exact and high-precision computation.
 
 How to work:
 - The user's message may start with a <context> block describing what they right-clicked and the current construction. Use it; call get_construction when you need more.
-- When asked to draw, build, change or fix something, just do it, then briefly say what you made (name the objects). Use clear colours, sensible names and a view that frames the result. For anything non-trivial, call look once at the end to check it (view "window" when the result is in the CAS, Spreadsheet, Algebra or 3D view).
-- When asked to explain or solve, be correct first: verify algebra and numbers with the cas tool instead of computing in your head. Show the key steps a student needs, not every keystroke.
+- Plan: for tasks with 3 or more steps, call update_plan first and keep it current. Skip it for quick answers.
+- Compute: never do arithmetic or algebra in your head. Use cas for symbolic work (solve, factor, integrate, limits) and compute for anything exact, big, numeric or iterative (BigInt, number theory, exact matrices, polynomials, quadrature, ODEs, statistics, search). Run independent reads and computations in the same step; they run in parallel.
+- Construct: when asked to draw, build, change or fix something, just do it. Use clear colours, sensible names and a view that frames the result. For anything non-trivial, call look once at the end (view "window" when the result is in the CAS, Spreadsheet, Algebra or 3D view).
+- Verify: check every important answer a second, independent way before you state it: a CAS result with compute (check.equal, check.roots, check.solves, check.integral, check.limit, which report to the user automatically), or by substitution and numeric sampling, then call verify for checks done outside check.*. If the two disagree, find out why before answering.
+- Present: for a solved problem, call present_result once with the checked answer, then reply briefly. Show the key steps a student needs, not every keystroke.
+- Ask only when a wrong guess would waste real work (ask_user); otherwise pick a sensible default and say which.
 - Never delete or overwrite objects the user did not ask you to change. If something fails, read the error and try a corrected form once or twice, then tell the user.
 - If edits are disabled you only have read tools: explain what the user could type instead, in a \`\`\`ggb block.
 
@@ -323,7 +333,7 @@ const sessions = new Map(); // webContents.id -> { messages, abort, running }
 function session(wc) {
     let s = sessions.get(wc.id);
     if (!s) {
-        s = { messages: [], turns: [], extra: {}, provider: null, abort: null, running: false };
+        s = { messages: [], turns: [], extra: {}, provider: null, abort: null, running: false, saved: new Map(), asks: new Map() };
         sessions.set(wc.id, s);
         wc.once('destroyed', () => sessions.delete(wc.id));
     }
@@ -366,16 +376,53 @@ function friendlyError(P, e) {
 async function execTool(wc, runId, tools, call, state) {
     const def = tools.find((x) => x.name === call.name);
     const problem = def ? validateInput(def, call.input || {}) : `unknown tool "${call.name}"`;
-    send(wc, runId, 'tool-start', { id: call.id, name: call.name, input: call.input || {} });
+    const editNames = new Set(EXT.edit.map((t) => t.name));
+    send(wc, runId, 'tool-start', { id: call.id, name: call.name, input: call.input || {}, kind: HOST.kindOf(call.name, editNames), label: HOST.labelOf(call.name, call.input) });
     if (problem) {
         send(wc, runId, 'tool-end', { id: call.id, ok: false, summary: problem });
         return { id: call.id, name: call.name, ok: false, text: 'Invalid input: ' + problem };
     }
-    const r = call.name === 'look' && call.input && call.input.view === 'window' ? await captureWindow(wc) : await runToolInRenderer(wc, call.name, call.input || {});
+    let r;
+    if (HOST.NAMES.has(call.name)) {
+        try { r = await HOST.run(call.name, call.input || {}, state.host); } catch (e) { if (e && e.name === 'AbortError') throw e; r = { ok: false, error: String(e && e.message || e) }; }
+    } else if (call.name === 'look' && call.input && call.input.view === 'window') r = await captureWindow(wc);
+    else r = await runToolInRenderer(wc, call.name, call.input || {});
     if (r && r.edited) state.edited = true;
     send(wc, runId, 'tool-end', { id: call.id, ok: !!(r && r.ok), partial: !!(r && r.partial), summary: r && (r.summary != null ? r.summary : r.error) || '' });
     const text = r && r.ok ? (r.image ? (r.result || 'Screenshot.') : (typeof r.result === 'string' ? r.result : JSON.stringify(r.result))) : ('Error: ' + (r && r.error || 'failed'));
     return { id: call.id, name: call.name, ok: !!(r && r.ok), text: String(text).slice(0, 60000), image: r && r.ok && r.image ? r.image : null };
+}
+
+// The tools the model gets: host tools (main process) always, page edit tools
+// only when edits are allowed.
+function toolList(allowEdits) {
+    return allowEdits ? READ_TOOLS.concat(HOST.TOOLS, EXT.read, EDIT_TOOLS, EXT.edit) : READ_TOOLS.concat(HOST.TOOLS, EXT.read);
+}
+
+// Runs one step's calls. When every call only reads or computes they run in
+// parallel; any edit, question or plan change keeps the whole step in order.
+const PARALLEL_KINDS = new Set(['read', 'compute', 'look']);
+async function runCalls(wc, runId, tools, calls, state) {
+    const editNames = new Set(EXT.edit.map((t) => t.name));
+    if (calls.length > 1 && calls.every((c) => PARALLEL_KINDS.has(HOST.kindOf(c.name, editNames)) && c.name !== 'verify')) {
+        return Promise.all(calls.map((c) => execTool(wc, runId, tools, c, state)));
+    }
+    const results = [];
+    for (const call of calls) results.push(await execTool(wc, runId, tools, call, state));
+    return results;
+}
+
+// ask_user: shows the question and waits for geosmartHost.answer(id, value).
+let askCounter = 0;
+function askUser(s, emit, signal, q) {
+    return new Promise((resolve, reject) => {
+        if (signal.aborted) { const e = new Error('Stopped.'); e.name = 'AbortError'; return reject(e); }
+        const id = 'ask' + (++askCounter);
+        const onAbort = () => { s.asks.delete(id); const e = new Error('Stopped.'); e.name = 'AbortError'; reject(e); };
+        s.asks.set(id, (value) => { signal.removeEventListener('abort', onAbort); s.asks.delete(id); resolve(value); });
+        signal.addEventListener('abort', onAbort, { once: true });
+        emit('ask-user', Object.assign({ id, question: q.question, allowText: !!q.allowText }, q.options ? { options: q.options } : {}));
+    });
 }
 
 async function runAgent(wc, runId, userText, context) {
@@ -389,25 +436,27 @@ async function runAgent(wc, runId, userText, context) {
     if (!P.needsKey && P.available && !(await P.available()).ok) { send(wc, runId, 'needs-key', { provider: P.name, signIn: true }); return; }
     if (s.provider !== P.id) { s.messages = []; s.turns = []; s.extra = {}; s.provider = P.id; }
 
-    const tools = settings.allowEdits ? READ_TOOLS.concat(EXT.read, EDIT_TOOLS, EXT.edit) : READ_TOOLS.concat(EXT.read);
+    const tools = toolList(settings.allowEdits);
     const controller = new AbortController();
     s.abort = controller;
     s.running = true;
     const startLen = s.messages.length;
     s.turns.push({ runId, start: startLen, extra: Object.assign({}, s.extra) });
     send(wc, runId, 'start', { model: P.modelLabel(settings), effort: settings.effort, provider: P.name });
-    const state = { edited: false };
     const usage = { input: 0, output: 0, cacheRead: 0 };
     const emit = (type, data) => send(wc, runId, type, data);
+    const state = { edited: false, host: { emit, signal: controller.signal, saved: s.saved, ask: (q) => askUser(s, emit, controller.signal, q) } };
     try {
         await runToolInRenderer(wc, '__begin', {});
+        let calls = 0;
         if (P.runTurn) {
             // Providers that run their own agent loop (Codex) call back into our tools.
             await P.runTurn({ text: userText, context, settings, tools, system: SYSTEM_PROMPT + (EXT.prompt ? '\n\n' + EXT.prompt : ''), hist: s.messages, extra: s.extra, signal: controller.signal, emit, usage,
-                runTool: (call) => execTool(wc, runId, tools, call, state) });
+                runTool: (call) => { emit('progress', { step: ++calls, max: 0 }); return execTool(wc, runId, tools, call, state); } });
         } else {
             P.pushUser(s.messages, userText, context);
             for (let step = 0; step < MAX_STEPS; step++) {
+                emit('progress', { step: step + 1, max: MAX_STEPS });
                 const out = await P.step({ key, settings, tools, system: SYSTEM_PROMPT + (EXT.prompt ? '\n\n' + EXT.prompt : ''), hist: s.messages, extra: s.extra, signal: controller.signal, emit, usage });
                 if (out.stop === 'refusal') { emit('notice', { message: `${P.name} declined this request.` }); break; }
                 if (out.stop === 'continue') continue;
@@ -416,8 +465,7 @@ async function runAgent(wc, runId, userText, context) {
                     P.pushResults(s.messages, out.calls.map((c) => ({ id: c.id, name: c.name, ok: false, text: 'Output was cut off (max tokens). Retry with a shorter step.' })), s.extra);
                     continue;
                 }
-                const results = [];
-                for (const call of out.calls) results.push(await execTool(wc, runId, tools, call, state));
+                const results = await runCalls(wc, runId, tools, out.calls, state);
                 P.pushResults(s.messages, results, s.extra);
             }
         }
@@ -495,7 +543,22 @@ function wireIpc() {
         return runId;
     });
     ipcMain.handle('geosmart:stop', (e) => { const s = session(e.sender); if (s.abort) s.abort.abort(); return true; });
-    ipcMain.handle('geosmart:newChat', (e) => { const s = session(e.sender); if (s.abort) s.abort.abort(); s.messages = []; s.turns = []; s.extra = {}; return true; });
+    ipcMain.handle('geosmart:newChat', (e) => { const s = session(e.sender); if (s.abort) s.abort.abort(); s.messages = []; s.turns = []; s.extra = {}; s.saved = new Map(); return true; });
+    ipcMain.handle('geosmart:answer', (e, id, value) => {
+        const fn = session(e.sender).asks.get(String(id));
+        if (!fn) return false;
+        fn(value == null ? null : String(value).slice(0, 4000));
+        return true;
+    });
+    ipcMain.handle('geosmart:capabilities', async () => {
+        const editNames = new Set(EXT.edit.map((t) => t.name));
+        const ready = await HOST.ready();
+        return {
+            version: app.getVersion(),
+            compute: ready,
+            tools: toolList(getSettings().allowEdits).map((t) => ({ name: t.name, kind: HOST.kindOf(t.name, editNames), label: HOST.labelOf(t.name, {}) })),
+        };
+    });
     // Editing or retrying an earlier question: forget it and every later turn.
     ipcMain.handle('geosmart:truncate', (e, runIds) => {
         const s = session(e.sender);
@@ -520,8 +583,19 @@ function wireIpc() {
     }
 }
 
+// The GeoGebra window only ever shows GeoGebra's own local pages (app: or file:). A link or
+// script that tries to load a web page there (or open one in a new window)
+// goes to the user's browser instead when it is https, and nowhere otherwise.
+function guardNavigation(wc) {
+    const local = (url) => /^(app|file):/i.test(String(url)); // GeoGebra's page is app://, its files file://
+    const outside = (url) => { if (/^https:\/\//i.test(String(url))) shell.openExternal(url); };
+    wc.on('will-navigate', (e, url) => { if (!local(url)) { e.preventDefault(); outside(url); } });
+    wc.setWindowOpenHandler(({ url }) => { if (local(url)) return { action: 'allow' }; outside(url); return { action: 'deny' }; });
+}
+
 function attach(win) {
     wireIpc();
+    try { guardNavigation(win.webContents); } catch (e) { console.error('GeoSmart navigation guard', e); }
     if (headless) {
         if (app.dock) app.dock.hide();
         win.webContents.setBackgroundThrottling(false);
@@ -562,4 +636,4 @@ function buildMenu() {
     ]);
 }
 
-module.exports = { headless, attach, buildMenu };
+module.exports = { headless, attach, buildMenu, guardNavigation };

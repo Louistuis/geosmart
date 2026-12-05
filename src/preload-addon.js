@@ -16,6 +16,8 @@
         chatgptSignOut: () => gsIpc.invoke('geosmart:chatgptSignOut'),
         truncate: (runIds) => gsIpc.invoke('geosmart:truncate', runIds),
         openExternal: (url) => gsIpc.invoke('geosmart:openExternal', url),
+        answer: (id, value) => gsIpc.invoke('geosmart:answer', id, value),
+        capabilities: () => gsIpc.invoke('geosmart:capabilities'),
         onEvent: (fn) => gsIpc.on('geosmart:event', (_e, ev) => fn(ev)),
         onMenu: (fn) => gsIpc.on('geosmart:menu', (_e, action) => fn(action)),
         testShot: (name) => gsIpc.invoke('geosmart:shot', name),

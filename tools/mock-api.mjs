@@ -147,6 +147,29 @@ http.createServer((req, res) => {
         const results = Array.isArray(last.content) ? last.content.filter((b) => b.type === 'tool_result') : [];
         const turn = j.messages.filter((m) => m.role === 'assistant').length; // assistants so far in this conversation
         const evs = [msgStart(j.model)];
+        // GeoSmart 3 host tools: user text containing "GS3 host" runs
+        // compute + cas in parallel, then plan, ask_user, verify, present_result.
+        const firstUser = JSON.stringify(j.messages.find((m) => m.role === 'user') || '');
+        if (/GS3 host/.test(firstUser)) {
+            const step = results.length ? results[0].tool_use_id : '';
+            if (!results.length) {
+                evs.push(...toolBlock(0, 'toolu_h1', 'compute', { code: 'check.equal("(x+1)^2", "x^2+2x+1")' }));
+                evs.push(...toolBlock(1, 'toolu_h2', 'compute', { code: 'nt.factor(2n ** 64n + 1n)' }));
+                evs.push(...end('tool_use', 40));
+            } else if (step === 'toolu_h1') {
+                evs.push(...toolBlock(0, 'toolu_h3', 'update_plan', { items: [{ text: 'Factor', status: 'done' }, { text: 'Ask', status: 'active' }] }));
+                evs.push(...toolBlock(1, 'toolu_h4', 'ask_user', { question: 'Degrees or radians?', options: ['Degrees', 'Radians'] }));
+                evs.push(...end('tool_use', 40));
+            } else if (step === 'toolu_h3') {
+                evs.push(...toolBlock(0, 'toolu_h5', 'verify', { ok: true, text: 'Checked with compute' }));
+                evs.push(...toolBlock(1, 'toolu_h6', 'present_result', { title: 'Factors', markdown: '$2^{64}+1 = 274177 \\cdot 67280421310721$' }));
+                evs.push(...end('tool_use', 40));
+            } else {
+                evs.push(...textBlock(0, 'Done. Results: ' + results.map((r) => String(typeof r.content === 'string' ? r.content : JSON.stringify(r.content)).slice(0, 80)).join(' | ')));
+                evs.push(...end('end_turn', 20));
+            }
+            return sse(res, evs);
+        }
         if (DEMO) {
             if (results.length === 0) {
                 evs.push({ type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '', signature: '' } },

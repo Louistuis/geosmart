@@ -39,3 +39,16 @@ New in 3:
 ## Testing rules
 
 One hidden test app at a time on this machine. Take the lock, build, run, kill, release.
+
+## Core notes
+
+- Host tools run in the main process and never reach the page: `compute`, `update_plan`, `ask_user`, `present_result`, `verify` (`src/geosmart/host-tools.js`). They are offered whether or not edits are allowed.
+- `tool-start` kinds: `compute` (compute, verify), `plan` (update_plan, present_result), `ask` (ask_user), `look`, `edit` (built-in edit tools and every tool in `EXT.edit`), `read` (everything else). Labels come from `labelOf` in `host-tools.js`; unknown tools get their name in words ("find_thing" becomes "Find thing").
+- `plan` item ids are `p1`, `p2`, ... in list order. `ask-user` ids are `ask<n>`; `options` is left out when there are none, and `allowText` is always true then.
+- A `check.*` verdict returned by `compute` sends `verify` by itself; the model calls the `verify` tool only for checks done another way.
+- `progress` is `{ step, max }` per model step (max 80). On the ChatGPT plan path (its own loop) it counts tool calls and `max` is 0 (unknown).
+- `capabilities()` also returns `compute: { ok, math }` (math is true when math.js is bundled).
+- `answer(id, value)` resolves to true when the question was still waiting. Stop and New chat end a waiting question.
+- Test switches (`GEOSMART_DEBUG_PORT`, `GEOSMART_TEST_KEY*`, `GEOSMART_*BASE_URL`, `GEOSMART_CHATGPT_AUTH_URL`, `GEOSMART_FORCE_SAFESTORAGE`, `GEOSMART_MEMORY_SECRETS`, `GEOSMART_SHOT_DIR`, `GEOSMART_TEST_STORE`) only count when `GEOSMART_HEADLESS=1`.
+- The GeoGebra window only navigates to its own `app:` page and local `file:` pages (the hidden app showed `location.protocol` is `app:`); https links (navigation or `window.open`) go to the browser, everything else is denied (`guardNavigation`). Not run in the real app yet.
+- Not built yet (audit F-01, F-02): sender-frame origin checks on `geosmart:*` IPC and `geosmart:settingsOpen(bool)`.
