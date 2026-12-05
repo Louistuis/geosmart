@@ -11,11 +11,11 @@ Before posting:
 
 Flair suggestion: "Resource" or "Discussion", whichever exists and fits. Not "Show". Look at the flair list on the day; do not pick a flair meant for questions.
 
-Images, in order (real screenshots of GeoSmart 3.0 only, no GeoGebra logo, no mock-ups):
+Images, in order (real GeoSmart 3.0 screenshots from the hidden test app, in `shots/reddit-3.0/`):
 
-1. The panel with a plan being ticked off next to a construction.
-2. A pinned answer card with its "verified" line.
-3. The AI asking a question with buttons.
+1. `1-plan-and-answer.png`: the plan ticked off, the steps, and the pinned answer card with its "Checked" line.
+2. `2-question-with-buttons.png`: the AI asking a question with buttons.
+3. `3-dark.png`: the same run in dark mode.
 
 Title (pick one):
 
@@ -38,7 +38,7 @@ What is new in 3.0, from a GeoGebra user's point of view:
 - It can query objects and the dependency graph, which helps with "why does this point move when I drag that one?"
 - High-resolution export of any view, spreadsheet tables, perspectives, animation and scripted objects.
 - A sandboxed compute tool for exact and high-precision maths (big integers, rationals, linear algebra, number theory, numeric methods). It runs on your own computer with no file or network access.
-- It checks its own answers and says how ("verified numerically" or "verified exactly"). The final answer is pinned as a card.
+- It checks its own answers and says how (for example "Checked numerically at 200 points"). The final answer is pinned as a card.
 - If your request is ambiguous, it asks you a question with buttons.
 - It knows what you select and change on the canvas. It can wait for you to drag something, and it can point at objects while it explains.
 - The panel, the quick-ask palette and the settings are reworked, in English and Norwegian.

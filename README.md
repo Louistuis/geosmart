@@ -14,7 +14,7 @@ Version 3 changes how the AI works. It plans, computes, checks itself and follow
 
 - **A plan you can follow.** For a bigger task the AI writes a short plan in the panel and ticks off each step as it goes.
 - **Exact maths with `compute`.** A sandboxed tool for exact and high-precision work: big integers, rationals, linear algebra, number theory and numeric methods. It runs on your computer, with no file or network access.
-- **Checked answers.** The AI checks its own results and says how: verified numerically or verified exactly. The final answer is pinned as a card.
+- **Checked answers.** The AI checks its own results, numerically or exactly, and says how it checked. The final answer is pinned as a card.
 - **It asks when a task is unclear.** You get a question with buttons, so it does not have to guess.
 - **Many new GeoGebra tools:**
   - build in one atomic batch that rolls back if a step fails

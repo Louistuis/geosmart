@@ -12,7 +12,7 @@ A major update. The AI now plans, computes, checks itself and follows what you d
 
 - **Plan.** For a bigger task the AI makes a visible plan and ticks it off as it works.
 - **`compute` tool.** Sandboxed exact and high-precision maths: big integers, rationals, linear algebra, number theory and numeric methods. Runs on your computer with no file or network access.
-- **Self-checks.** Results are marked as verified numerically or verified exactly.
+- **Self-checks.** The AI checks its results, numerically or exactly, and says how it checked.
 - **Answer card.** The final, checked answer is pinned as a card.
 - **Questions.** When a task is ambiguous the AI asks you, with buttons to answer.
 - **New GeoGebra tools:**
@@ -36,6 +36,23 @@ A major update. The AI now plans, computes, checks itself and follows what you d
 - **Panel, quick ask and settings** reworked. Quick ask is now a command palette. English and Norwegian.
 - **Site** redesigned for 3.0.
 - **README** rewritten for 3.0.
+- **Cheaper long runs.** Claude requests now cache the system prompt and the conversation, not only the tools; OpenAI requests keep a stable cache key. Old screenshots and very long old results are shortened in batches.
+- **Retries.** Rate limits, server errors and dropped connections are retried with a visible notice. Stop still ends a run at once.
+- **Smaller downloads.** Only the files that run are shipped: the zips went from 7.6 MB to under 2 MB.
+- **Step labels** for every tool, in English and Norwegian.
+
+### Security
+
+- **Fixed: links in AI answers could carry script.** A crafted Markdown link in a reply (for example one planted in a shared `.ggb` file) could add an event handler to the page. Links are now built from checked https URLs only, and every link click is handled by GeoSmart, also while a reply is still streaming. Everyone on 2.0.2 or earlier should update.
+- The page bridge now only answers GeoGebra's own page, keys and sign-in can only change while the settings sheet is open, and the GeoGebra window can no longer be navigated away to a web page.
+- The one-line installers download a pinned version and refuse to run if its SHA-256 does not match.
+- Test switches (`GEOSMART_*`) only work in hidden test runs.
+
+### Fixed
+
+- New chat during a run no longer breaks the run or the new chat.
+- GeoGebra's hidden CAS constants are kept, so later CAS answers no longer show `1.000…` in their place.
+- Commands that GeoGebra accepts but that create nothing are reported as having no effect.
 
 ## 2.0.2 (2026-12-04)
 

@@ -24,7 +24,7 @@ Version 3 is a major update. The AI now plans its work, computes exactly, checks
 
 - A new `compute` tool does exact and high-precision maths: big integers, rationals, linear algebra, number theory and numeric methods.
 - `compute` is sandboxed. It runs on your computer and has no file or network access.
-- The AI checks its own results and tells you how: verified numerically or verified exactly.
+- The AI checks its own results and tells you how, for example "Checked numerically at 200 points".
 
 **It does more in GeoGebra**
 

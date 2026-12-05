@@ -25,7 +25,7 @@ Unofficial, not affiliated with GeoGebra.
 
 It plans. Bigger tasks get a visible plan that is ticked off step by step.
 
-It checks. Answers are marked "verified numerically" or "verified exactly", and the final answer is pinned as a card.
+It checks its work, numerically or exactly, and says how. The final answer is pinned as a card.
 
 It asks. If a task is unclear, you get a question with buttons.
 
