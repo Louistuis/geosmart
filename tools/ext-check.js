@@ -13,13 +13,18 @@
     const g = W.ggbApplet, run = (n, i) => W.GeoSmart.runTool(n, i), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const must = (c, m) => { if (!c) throw new Error(m); };
     const J = (v) => JSON.stringify(v).slice(0, 260);
-    // export_view, filmstrip, highlight and wait_for_user are dropped (their schemas are gone): they froze the page. Set window.__gsxSkip = '' to run their checks anyway.
-    const skip = new RegExp(W.__gsxSkip == null ? '^(export_view|filmstrip|highlight|wait_for_user)' : W.__gsxSkip || '$^');
+    // Set window.__gsxSkip = '<regex>' to skip checks by name.
+    const skip = W.__gsxSkip ? new RegExp(W.__gsxSkip) : null;
     const t = async (name, fn) => { if (skip && skip.test(name)) { S.rows.push(['SKIP', name, '', 0]); return; } try { localStorage.setItem('gsxLast', name); } catch (e) {} const t0 = Date.now(); try { const d = await fn(); S.rows.push(['PASS', name, d || '', Date.now() - t0]); } catch (e) { S.rows.push(['FAIL', name, String(e && e.message || e).slice(0, 300), Date.now() - t0]); } };
+    // setRounding recomputes the whole construction and, once the CAS has run, gets about five times
+    // slower with every call until the page freezes (the wave-1 freeze). No tool may call it.
+    const origRound = g.setRounding; let roundCalls = 0;
+    g.setRounding = function () { roundCalls++; return origRound.apply(this, arguments); };
     (async () => {
         g.setErrorDialogsActive(false);
         g.newConstruction();
-        await sleep(200);
+        // a freshly started app may still be laying out its window: wait until Graphics 1 stops changing
+        for (let i = 0, last = ''; i < 20; i++) { await sleep(200); const now = g.getViewProperties(1); if (now === last) break; last = now; }
         await t('build: batch with scripting command', async () => {
             const r = await run('build', { commands: ['A=(0,0)', 'B=(4,0)', 'C=(1,3)', 'M=Midpoint(A,B)', 'c=Circle(M,C)', 'f(x)=x^3-3x+1', 'a=Slider(0,5,0.5)', 'tri=Polygon(A,B,C)', 'SetColor(c,"#E53935")', 'M1=Midpoint(A,C)', 'M2=Midpoint(B,C)', 'l1=Line(M1,M2)', 'l2=Line(A,B)'] });
             must(r.ok && r.edited && r.result.failed === 0, J(r)); must(g.exists('l2') && g.getColor('c') === '#E53935', 'objects or colour missing');
@@ -78,6 +83,7 @@
         await t('prove: theorem, non-theorem, bad input', async () => {
             const r = await run('prove', { statements: ['AreParallel(l1,l2)', 'ArePerpendicular(l1,l2)', 'A=(1,1)'] });
             must(r.ok && r.result[0].proof === 'proved' && r.result[0].holds_now === true && r.result[1].proof === 'not_generally_true' && r.result[2].error, J(r.result));
+            must(!r.result[0].fails_only_if || r.result[0].fails_only_if.every((c) => /^(Are|[A-Z]\w*\[)/.test(c) && !/ErLike/.test(c)), 'conditions not in English: ' + J(r.result[0].fails_only_if));
             return r.summary + (r.result[0].fails_only_if ? ' unless ' + r.result[0].fails_only_if.join(';') : '');
         });
         await t('fit_data: inline points and models', async () => {
@@ -96,6 +102,13 @@
             must(v.ok && v.result.open_views.includes('graphics') && v.result.graphics.width_px > 100 && v.result.construction_protocol.steps === v.result.construction_protocol.showing, J(v.result)); must(c.ok && p.ok && p.result.list.length === 3 && p.result.next_offset === 3 && p.result.list[0].names[0] === 'A', J(p.result));
             return v.summary + ' | ' + p.summary;
         });
+        await t('no slowdown: 40 scratch calls after the CAS ran', async () => {
+            const times = [];
+            for (let i = 0; i < 40; i++) { const t0 = performance.now(); const r = await run('evaluate', { expressions: ['Distance(A,B)', 'Area(tri)', 'Root(f, 0, 1)'] }); times.push(performance.now() - t0); must(r.ok, J(r)); }
+            const avg = (a) => a.reduce((x, y) => x + y, 0) / a.length, first = avg(times.slice(0, 10)), last = avg(times.slice(-10));
+            must(last < Math.max(40, first * 3) && roundCalls === 0, `first 10: ${first.toFixed(1)} ms, last 10: ${last.toFixed(1)} ms, setRounding calls: ${roundCalls}`);
+            return `first 10 ${first.toFixed(1)} ms, last 10 ${last.toFixed(1)} ms per call`;
+        });
         await t('export_view: whole, objects, region, app', async () => {
             const b0 = g.getViewProperties(1);
             const a = await run('export_view', {}), o = await run('export_view', { objects: ['C', 'c'] }), rg = await run('export_view', { region: { xmin: 0, xmax: 1, ymin: 0, ymax: 1 }, scale: 1 }), ap = await run('export_view', { view: 'app' }), bad = await run('export_view', { view: '3d' });
@@ -103,8 +116,18 @@
             W.__gsxImg = o.image;
             return o.result.slice(0, 90);
         });
-        await t('filmstrip: frames and slider restored', async () => { g.setValue('a', 1.5); const r = await run('filmstrip', { object: 'a', from: 0, to: 5, frames: 3 }); must(r.ok && r.image.length > 2000 && g.getValue('a') === 1.5 && !r.edited, J(r.error || r.result)); W.__gsxFilm = r.image; const b = await run('filmstrip', { object: 'M', values: [1, 2] }); must(!b.ok, 'dependent point accepted'); return r.summary; });
-        await t('read tools left the construction untouched', async () => { must(g.getXML() === xmlRead0, 'XML changed by read tools'); must(!g.getAllObjectNames().some((n) => /^gsxq/.test(n)), 'scratch objects left'); return g.getAllObjectNames().length + ' objects'; });
+        await t('filmstrip: frames and slider restored', async () => {
+            const a0 = g.getValue('a'); g.setValue('a', 1.5);
+            try {
+                const r = await run('filmstrip', { object: 'a', from: 0, to: 5, frames: 3 }); must(r.ok && r.image.length > 2000 && g.getValue('a') === 1.5 && !r.edited, J(r.error || r.result)); W.__gsxFilm = r.image;
+                const b = await run('filmstrip', { object: 'M', values: [1, 2] }); must(!b.ok, 'dependent point accepted');
+                return r.summary;
+            } finally { g.setValue('a', a0); }
+        });
+        const xmlDiff = (a, b) => { const la = a.split('\n'), lb = b.split('\n'), o = []; for (let k = 0; k < Math.max(la.length, lb.length) && o.length < 3; k++) if (la[k] !== lb[k]) o.push(k + ': ' + (la[k] || '').trim().slice(0, 90) + ' => ' + (lb[k] || '').trim().slice(0, 90)); return o.join(' | '); };
+        // the construction only: the window may still settle by a rounding error (export_view checks the view itself)
+        const cons = (x) => (/<construction[\s\S]*<\/construction>/.exec(x) || [x])[0];
+        await t('read tools left the construction untouched', async () => { must(cons(g.getXML()) === cons(xmlRead0), 'XML changed by read tools: ' + xmlDiff(cons(xmlRead0), cons(g.getXML()))); must(!g.getAllObjectNames().some((n) => /^gsxq/.test(n)), 'scratch objects left'); return g.getAllObjectNames().length + ' objects'; });
         await t('checkpoint: save, diff, restore', async () => {
             const s = await run('checkpoint', { action: 'save', name: 'cp1' }); await run('build', { commands: ['Z=(5,5)', 'SetColor(A,"#00FF00")'] }); g.setCoords('C', 2, 3);
             const d = await run('checkpoint', { action: 'diff', name: 'cp1' });
@@ -128,13 +151,18 @@
             const b = await run('set_properties', { names: ['A'], props: { thickness: 99 } }); must(!b.ok, 'bad thickness accepted');
             return `hidden at a=1: ${!hid}, shown at a=3: ${vis}`;
         });
-        await t('set_script: click, update, readback, empty refused', async () => {
+        await t('set_script: click, update, readback, remove', async () => {
             const r = await run('set_script', { name: 'A', on: 'click', script: 'SetValue(a, 4)\nSetValue(a, a + 0.5)' }); await run('run_commands', { commands: ['RunClickScript(A)'] }); await sleep(150);
             must(r.ok && g.getValue('a') === 4.5, 'a=' + g.getValue('a') + ' ' + J(r));
             const j = await run('set_script', { name: 'B', on: 'update', language: 'javascript', script: 'ggbApplet.setValue("a", 2)' }); g.setCoords('B', 4, 0.5); await sleep(200);
             must(j.ok && g.getValue('a') === 2 && j.result.scripts.update.language === 'javascript', 'a=' + g.getValue('a') + J(j));
-            const d = await run('set_script', { name: 'B', on: 'update', script: '' }); must(!d.ok && /empty script/.test(d.error) && r.result.scripts.click, J(d)); g.setCoords('B', 4, 0);
-            return 'ok';
+            const d = await run('set_script', { name: 'B', on: 'update', script: '' }); g.setValue('a', 3); g.setCoords('B', 4, 0.25); await sleep(200);
+            must(d.ok && d.edited && !d.result.scripts.update && g.getValue('a') === 3 && r.result.scripts.click, 'update script not removed: a=' + g.getValue('a') + ' ' + J(d));
+            const c = await run('set_script', { name: 'A', on: 'click', script: ' ' }); g.setValue('a', 1); await run('run_commands', { commands: ['RunClickScript(A)'] }); await sleep(150);
+            must(c.ok && !c.result.scripts.click && g.getValue('a') === 1, 'click script not removed: a=' + g.getValue('a') + ' ' + J(c));
+            const n = await run('set_script', { name: 'A', on: 'click', script: '' }); must(n.ok && !n.edited, 'removing a missing script ' + J(n));
+            g.setCoords('B', 4, 0);
+            return 'set, ran, removed (update and click)';
         });
         await t('add_control: slider, checkbox, button, input box, dropdown', async () => {
             const s = await run('add_control', { kind: 'slider', name: 'k', min: 0, max: 10, step: 1, value: 3, caption: 'speed', x: 40, y: 200 }), c = await run('add_control', { kind: 'checkbox', name: 'showC', caption: 'Circle', shows: ['c'], value: 0 }), b = await run('add_control', { kind: 'button', name: 'reset', caption: 'Reset', script: 'SetValue(k, 0)', x: 40, y: 260 }), i = await run('add_control', { kind: 'input_box', name: 'ib', linked: 'k', caption: 'k =' }), d = await run('add_control', { kind: 'dropdown', name: 'dd', options: ['red', 'green'], x: 40, y: 320 });
@@ -166,16 +194,20 @@
             await run('build', { commands: ['AI1=(8,8)'] }); await sleep(150);
             const r = await run('user_activity', {}); const ev = r.result.events; const ctx = W.GeoSmartExt.context();
             must(r.ok && ev.some((e) => e.kind === 'added' && e.name === 'U') && ev.some((e) => e.kind === 'changed' && e.name === 'U' && /3\.5/.test(e.to)) && !ev.some((e) => e.name === 'AI1'), J(ev)); must(r.result.selected.some((s) => s.name === 'U'), 'selection ' + J(r.result.selected)); must(r.result.changed_since_last_ai_turn.added.some((x) => x.name === 'U'), J(r.result.changed_since_last_ai_turn));
+            must(/Selected by the user: U/.test(ctx) && /moved U to \(3\.5, 3\)/.test(ctx) && ctx.length < 900 && !/AI1 \(/.test(ctx.split('last actions')[1] || ''), 'context: ' + ctx);
             g.evalCommand('SelectObjects()');
-            return ev.length + ' events | context: ' + ctx.slice(0, 120);
+            return ev.length + ' events | context: ' + ctx.slice(0, 400);
         });
-        await t('highlight: marks on canvas, note, clear', async () => {
-            const r = await run('highlight', { objects: ['c', 'A', 'f', 'tri', 'a'], note: 'the circle', seconds: 30 }); await sleep(300);
-            const marks = document.querySelectorAll('.gsx-mark').length, d = (document.querySelector('.gsx-trace') || { getAttribute: () => '' }).getAttribute('d') || '', note = document.querySelector('.gsx-note');
-            must(r.ok && marks >= 4 && d.length > 200 && note && note.textContent === 'the circle', J(r.result) + ' marks ' + marks + ' d ' + d.length); must(!r.edited, 'highlight edited');
+        await t('highlight: marks on canvas, note, follows moves, clear', async () => {
+            const t0 = performance.now(); const r = await run('highlight', { objects: ['c', 'A', 'f', 'tri', 'a', 'tx2', 'l1'], note: 'the circle', seconds: 30 }); const ms = performance.now() - t0; await sleep(300);
+            const marks = document.querySelectorAll('.gsx-mark'), trace = () => (marks[0].querySelector('.gsx-trace') || { getAttribute: () => '' }).getAttribute('d') || '', note = document.querySelector('.gsx-note');
+            const d0 = trace();
+            must(r.ok && marks.length >= 6 && d0.length > 200 && note && note.textContent === 'the circle' && ms < 1500, J(r.result) + ' marks ' + marks.length + ' d ' + d0.length + ' ms ' + Math.round(ms)); must(!r.edited, 'highlight edited');
             if (W.geosmartHost && W.geosmartHost.testShot) await W.geosmartHost.testShot('ext-highlight');
+            g.setCoords('C', 1.6, 3.4); await sleep(450); const d1 = trace(); g.setCoords('C', 1, 3); await sleep(300);
+            must(d1 && d1 !== d0 && marks[0].style.display !== 'none', 'outline did not follow the move');
             const c = await run('highlight', { clear: true }); must(c.ok && !document.querySelector('.gsx-mark'), 'not cleared');
-            return `${marks} marks; not drawn: ${(r.result.not_drawn || []).join(',')}`;
+            return `${marks.length} marks in ${Math.round(ms)} ms, followed a move; not drawn: ${(r.result.not_drawn || []).join(',') || 'none'}`;
         });
         await t('wait_for_user: create, move, condition, timeout, skip', async () => {
             const w1 = run('wait_for_user', { message: 'Make a point', until: 'create', type: 'point', timeout_s: 8 }); await sleep(300); const chip = !!document.querySelector('.gsx-wait'); if (W.geosmartHost && W.geosmartHost.testShot) await W.geosmartHost.testShot('ext-wait'); g.evalCommand('W1=(1,1)'); const r1 = await w1;
@@ -187,6 +219,8 @@
             const bad = await run('wait_for_user', { message: 'x', until: 'move' }); must(!bad.ok, 'move without object accepted'); must(!g.getAllObjectNames().some((n) => /^gsxq/.test(n)), 'scratch left');
             return 'ok';
         });
+        await t('no tool called setRounding', async () => { must(roundCalls === 0, roundCalls + ' calls'); return 'rounding ' + g.getRounding(); });
+        g.setRounding = origRound;
         const pass = S.rows.filter((r) => r[0] === 'PASS').length; try { localStorage.setItem('gsxLast', 'DONE'); } catch (e) {}
         S.report = S.rows.map((r) => `${r[0]}  ${r[1]}  (${r[3]} ms)${r[2] ? '\n      ' + r[2] : ''}`).join('\n') + `\n\n${pass} of ${S.rows.length} passed`;
         S.done = true;
