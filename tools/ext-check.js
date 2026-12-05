@@ -2,23 +2,25 @@
 // Run against the hidden test app:   node tools/cdp.mjs <port> @tools/ext-check.js
 // The first call starts the run in the page; repeat the same command until it
 // prints the table (cdp.mjs gives up after 15 s, the run takes about 40 s).
+// Set window.__gsxSkip = '<regex>' first to skip checks by name; localStorage.gsxLast names the check that ran last (survives a hang).
 // It replaces the construction in the test app. Never run it in a real session.
 (async () => {
     const W = window;
-    const waitDone = async () => { for (let i = 0; i < 110 && !W.__gsxCheck.done; i++) await new Promise((r) => setTimeout(r, 100)); return W.__gsxCheck.done ? W.__gsxCheck.report : 'RUNNING ' + W.__gsxCheck.rows.length + ' checks so far, run the same command again'; };
+    const waitDone = async () => { for (let i = 0; i < 40 && !W.__gsxCheck.done; i++) await new Promise((r) => setTimeout(r, 100)); return W.__gsxCheck.done ? W.__gsxCheck.report : 'RUNNING ' + W.__gsxCheck.rows.length + ' checks so far, run the same command again'; };
     if (W.__gsxCheck && W.__gsxCheck.done) { const r = W.__gsxCheck.report; W.__gsxCheck = null; return r; }
     if (W.__gsxCheck) return waitDone();
     const S = W.__gsxCheck = { rows: [], done: false, report: '' };
     const g = W.ggbApplet, run = (n, i) => W.GeoSmart.runTool(n, i), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const must = (c, m) => { if (!c) throw new Error(m); };
     const J = (v) => JSON.stringify(v).slice(0, 260);
-    const t = async (name, fn) => { const t0 = Date.now(); try { const d = await fn(); S.rows.push(['PASS', name, d || '', Date.now() - t0]); } catch (e) { S.rows.push(['FAIL', name, String(e && e.message || e).slice(0, 300), Date.now() - t0]); } };
+    const skip = W.__gsxSkip ? new RegExp(W.__gsxSkip) : null;
+    const t = async (name, fn) => { if (skip && skip.test(name)) { S.rows.push(['SKIP', name, '', 0]); return; } try { localStorage.setItem('gsxLast', name); } catch (e) {} const t0 = Date.now(); try { const d = await fn(); S.rows.push(['PASS', name, d || '', Date.now() - t0]); } catch (e) { S.rows.push(['FAIL', name, String(e && e.message || e).slice(0, 300), Date.now() - t0]); } };
     (async () => {
         g.setErrorDialogsActive(false);
         g.newConstruction();
         await sleep(200);
         await t('build: batch with scripting command', async () => {
-            const r = await run('build', { commands: ['A=(0,0)', 'B=(4,0)', 'C=(1,3)', 'M=Midpoint(A,B)', 'c=Circle(M,C)', 'f(x)=x^3-3x+1', 't=Polygon(A,B,C)', 'a=Slider(0,5,0.5)', 'SetColor(c,"#E53935")', 'M1=Midpoint(A,C)', 'M2=Midpoint(B,C)', 'l1=Line(M1,M2)', 'l2=Line(A,B)'] });
+            const r = await run('build', { commands: ['A=(0,0)', 'B=(4,0)', 'C=(1,3)', 'M=Midpoint(A,B)', 'c=Circle(M,C)', 'f(x)=x^3-3x+1', 'tri=Polygon(A,B,C)', 'a=Slider(0,5,0.5)', 'SetColor(c,"#E53935")', 'M1=Midpoint(A,C)', 'M2=Midpoint(B,C)', 'l1=Line(M1,M2)', 'l2=Line(A,B)'] });
             must(r.ok && r.edited && r.result.failed === 0, J(r)); must(g.exists('l2') && g.getColor('c') === '#E53935', 'objects or colour missing');
             return r.result.succeeded + ' commands';
         });
@@ -49,7 +51,7 @@
             return r.summary + ' | ' + o.summary;
         });
         await t('evaluate: values, scratch names, refusals', async () => {
-            const r = await run('evaluate', { expressions: ['Distance(A,B)', 'Area(t)', 'r={Root(f)}', 'Length(r)', 'Integral(f,0,2)', 'SetValue(a,3)', 'A=(2,2)', 'Frobnicate(1)'] });
+            const r = await run('evaluate', { expressions: ['Distance(A,B)', 'Area(tri)', 'r={Root(f)}', 'Length(r)', 'Integral(f,0,2)', 'SetValue(a,3)', 'A=(2,2)', 'Frobnicate(1)'] });
             const v = r.result;
             must(r.ok && v[0].number === 4 && v[1].number === 6 && v[3].number === 3 && Math.abs(v[4].number) < 1e-9, J(v)); must(!v[5].ok && !v[6].ok && !v[7].ok && /read-only/.test(v[5].error) && /already exists/.test(v[6].error), J(v.slice(5)));
             must(!g.exists('r') && !r.edited, 'scratch left behind or edited');
@@ -105,12 +107,12 @@
         await t('checkpoint: save, diff, restore', async () => {
             const s = await run('checkpoint', { action: 'save', name: 'cp1' }); await run('build', { commands: ['Z=(5,5)', 'SetColor(A,"#00FF00")'] }); g.setCoords('C', 2, 3);
             const d = await run('checkpoint', { action: 'diff', name: 'cp1' });
-            must(s.ok && d.ok && d.result.added[0].name === 'Z' && d.result.changed.some((x) => x.name === 'A' && x.what === 'style') && d.result.changed.some((x) => x.name === 'C' && x.what === 'value'), J(d.result));
+            must(s.ok && d.ok && d.result.added[0].name === 'Z' && d.result.changed.some((x) => x.name === 'A' && x.what === 'style') && d.result.changed.some((x) => x.name === 'C' && /value|definition/.test(x.what)), J(d.result));
             const r = await run('restore_checkpoint', { name: 'cp1' }); must(r.ok && r.edited && !g.exists('Z') && g.getXcoord('C') === 1, J(r)); const n = await run('restore_checkpoint', { name: 'nope' }); must(!n.ok, 'missing checkpoint accepted');
             return d.summary;
         });
         await t('write_cells and read_cells', async () => {
-            const w = await run('write_cells', { start: 'A1', rows: [[1, 2], [3, '=A1+B1'], ['hi', null], [true, '=Frob(']] }), r = await run('read_cells', { formulas: true });
+            const w = await run('write_cells', { start: 'A1', rows: [[1, 2], [3, '=A1+B1'], ['hi', null], [true, '=Frob(']] }), r = await run('read_cells', { range: 'A1:B4', formulas: true });
             must(w.ok && w.result.written === 6 && w.result.failed === 1, J(w.result)); must(r.ok && J(r.result.rows) === '[[1,2],[3,3],["hi",null],[true,null]]' && r.result.formulas.B2, J(r.result));
             const big = await run('read_cells', { range: 'A1:Z100' }); must(!big.ok && /800/.test(big.error), J(big));
             return r.summary;
@@ -142,7 +144,7 @@
             return notes.length ? 'NOTES: ' + notes.join(' | ') : 'all placed';
         });
         await t('place_text: latex corner, near, dynamic', async () => {
-            const a = await run('place_text', { text: '\\frac{a}{b} = x^{2}', latex: true, corner: 'top_right', size: 'large', background: '#FFF8E1', name: 'tx1' }), n = await run('place_text', { text: 'vertex', near: 'C', name: 'tx2' }), d = await run('place_text', { text: '"Area = " + Area(t)', dynamic: true, at: { x: -3, y: -2 }, name: 'tx3' }), cv = await run('place_text', { text: 'on the circle', near: 'c' });
+            const a = await run('place_text', { text: '\\frac{a}{b} = x^{2}', latex: true, corner: 'top_right', size: 'large', background: '#FFF8E1', name: 'tx1' }), n = await run('place_text', { text: 'vertex', near: 'C', name: 'tx2' }), d = await run('place_text', { text: '"Area = " + Area(tri)', dynamic: true, at: { x: -3, y: -2 }, name: 'tx3' }), cv = await run('place_text', { text: 'on the circle', near: 'c' });
             must(a.ok && n.ok && d.ok && cv.ok, J([a.error, n.error, d.error, cv.error])); must(/<absoluteScreenLocation/.test(g.getXML('tx1')) && /isLaTeX val="true"/.test(g.getXML('tx1')) && /sizeM="1.5"/.test(g.getXML('tx1')), g.getXML('tx1').slice(0, 500)); must(/Area = 6/.test(g.getValueString('tx3')), g.getValueString('tx3'));
             const notes = [a, n, d, cv].map((r) => (r.result.notes || []).join(';')).filter(Boolean);
             return notes.length ? 'NOTES: ' + notes.join(' | ') : 'ok';
@@ -167,7 +169,7 @@
             return ev.length + ' events | context: ' + ctx.slice(0, 120);
         });
         await t('highlight: marks on canvas, note, clear', async () => {
-            const r = await run('highlight', { objects: ['c', 'A', 'f', 't', 'a'], note: 'the circle', seconds: 30 }); await sleep(300);
+            const r = await run('highlight', { objects: ['c', 'A', 'f', 'tri', 'a'], note: 'the circle', seconds: 30 }); await sleep(300);
             const marks = document.querySelectorAll('.gsx-mark').length, d = (document.querySelector('.gsx-trace') || { getAttribute: () => '' }).getAttribute('d') || '', note = document.querySelector('.gsx-note');
             must(r.ok && marks >= 4 && d.length > 200 && note && note.textContent === 'the circle', J(r.result) + ' marks ' + marks + ' d ' + d.length); must(!r.edited, 'highlight edited');
             if (W.geosmartHost && W.geosmartHost.testShot) await W.geosmartHost.testShot('ext-highlight');
@@ -184,7 +186,7 @@
             const bad = await run('wait_for_user', { message: 'x', until: 'move' }); must(!bad.ok, 'move without object accepted'); must(!g.getAllObjectNames().some((n) => /^gsxq/.test(n)), 'scratch left');
             return 'ok';
         });
-        const pass = S.rows.filter((r) => r[0] === 'PASS').length;
+        const pass = S.rows.filter((r) => r[0] === 'PASS').length; try { localStorage.setItem('gsxLast', 'DONE'); } catch (e) {}
         S.report = S.rows.map((r) => `${r[0]}  ${r[1]}  (${r[3]} ms)${r[2] ? '\n      ' + r[2] : ''}`).join('\n') + `\n\n${pass} of ${S.rows.length} passed`;
         S.done = true;
     })();

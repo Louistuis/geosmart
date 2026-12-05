@@ -751,10 +751,14 @@
         if (d1.labels.length) out.derivative = cut(tidy(g.getValueString(D1)).replace(/^[^=]*=\s*/, ''), 400);
         if (d2.labels.length) out.second_derivative = cut(tidy(g.getValueString(D2)).replace(/^[^=]*=\s*/, ''), 400);
         // roots
-        const roots = await pts([`Root(${F})`, `Roots(${F},${N(a)},${N(b)})`]);
+        const inI = (q) => q.pts.every((p) => p[0] >= a - 1e-9 && p[0] <= b + 1e-9);
+        // Root/Extremum with one argument only suit polynomials; with an interval given, trust only answers inside it.
+        let roots = await pts([`Root(${F})`, `Roots(${F},${N(a)},${N(b)})`]);
+        if (roots && given && /^Root\(/.test(roots.cmd) && !inI(roots)) roots = await pts([`Roots(${F},${N(a)},${N(b)})`]);
         if (roots) { out.roots = roots.pts.slice(0, 40).map((p) => num(p[0])); out.roots_scope = /^Root\(/.test(roots.cmd) ? 'all real roots (polynomial)' : `found numerically inside [${a}, ${b}] only`; } else out.roots = [];
         // extrema
-        const ext = await pts([`Extremum(${F})`, `Extremum(${F},${N(a)},${N(b)})`]);
+        let ext = await pts([`Extremum(${F})`, `Extremum(${F},${N(a)},${N(b)})`]);
+        if (ext && given && /^Extremum\(\w+\)$/.test(ext.cmd) && !inI(ext)) ext = await pts([`Extremum(${F},${N(a)},${N(b)})`]);
         if (ext && ext.pts.length) {
             const curv = d2.labels.length ? await valueAt(D2, ext.pts.map((p) => p[0])) : [];
             out.extrema = ext.pts.slice(0, 40).map((p, k) => Object.assign(fmt(p), { kind: curv[k] == null ? 'extremum' : curv[k] > 0 ? 'minimum' : curv[k] < 0 ? 'maximum' : 'flat (check)' }));
@@ -1006,7 +1010,7 @@
         result.note = 'Open the spreadsheet with ggb_api setPerspective("GS") if the user should see it.';
         return { ok: written + cleared > 0, edited: written + cleared > 0, partial: errors.length > 0 && written > 0, result, error: written + cleared ? undefined : JSON.stringify(result).slice(0, 3000), summary: `Wrote ${plural(written, 'cell')} at ${start[0]}` + (errors.length ? `, ${errors.length} failed` : '') };
     });
-    const unxml = (s) => String(s).replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&apos;/g, "'").replace(/&#10;/g, '\n').replace(/&amp;/g, '&');
+    const unxml = (s) => String(s).replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&apos;/g, "'").replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(+d)).replace(/&amp;/g, '&');
     def('read_cas', (input) => {
         noExtra(input, ['offset', 'limit']);
         const offset = arg(input, 'offset', 'int', { min: 0, def: 0 }), limit = arg(input, 'limit', 'int', { min: 1, max: 100, def: 40 });
