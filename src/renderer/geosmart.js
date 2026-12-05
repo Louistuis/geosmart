@@ -609,18 +609,38 @@
         const btns = open ? '' : (run ? `<button class="gs-code-btn" data-gs-run>${esc(T.runGgb)}</button>` : '') + `<button class="gs-code-btn" data-gs-copy>${esc(T.copy)}</button>`;
         return `<div class="gs-code${run ? ' gs-code-ggb' : ''}"><div class="gs-code-head"><span>${esc(label)}</span><span class="gs-code-btns">${btns}</span></div><pre><code>${esc(code)}</code></pre></div>`;
     }
+    // Links are matched on escaped text with a strict character set (no quotes, brackets, spaces,
+    // placeholders or entities other than &amp;), checked again as a real https URL, and parked
+    // behind \u0001n\u0001 placeholders so no later rule can run over the generated tags.
+    const URL_CH = "(?:[A-Za-z0-9\\-._~:/?#\\[\\]@!$+,;=%*]|&amp;)";
+    const RE_MDLINK = new RegExp('\\[([^\\]\\u0000\\u0001]+)\\]\\((https://' + URL_CH + '+)\\)', 'g');
+    const RE_AUTOLINK = new RegExp('(^|[\\s(]|<br>)(https://' + URL_CH + '+)', 'g');
+    function safeUrl(escaped) {
+        const raw = escaped.replace(/&amp;/g, '&');
+        if (!/^https:\/\/[A-Za-z0-9.-]+(:\d+)?([/?#][A-Za-z0-9\-._~:/?#[\]@!$&+,;=%*]*)?$/.test(raw)) return '';
+        try { const u = new URL(raw); return u.protocol === 'https:' ? u.href : ''; } catch (e) { return ''; }
+    }
     function inline(s) {
         // s is already HTML-escaped; \u0000n\u0000 placeholders hold code and math.
+        const links = [];
+        const park = (url, text) => `\u0001${links.push(`<a href="${esc(url)}" data-ext="1" rel="noopener noreferrer">${text}</a>`) - 1}\u0001`;
+        s = s.replace(/\u0001/g, '')
+            .replace(RE_MDLINK, (m, text, url) => { const u = safeUrl(url); return u ? park(u, text) : m; })
+            .replace(RE_AUTOLINK, (m, pre, url) => {
+                const tail = /[.,;:!?*]+$/.exec(url);
+                const body = tail ? url.slice(0, -tail[0].length) : url;
+                const u = safeUrl(body);
+                return u ? pre + park(u, body) + (tail ? tail[0] : '') : m;
+            });
         return s
-            .replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, '<a href="$2" data-ext="1">$1</a>')
-            .replace(/(^|[\s(])(https:\/\/[^\s<)]+[^\s<).,;:!?'"])/g, '$1<a href="$2" data-ext="1">$2</a>')
             .replace(/\*\*\*([^*]+)\*\*\*/g, '<strong><em>$1</em></strong>')
             .replace(/\*\*([^*]+?)\*\*/g, '<strong>$1</strong>')
             .replace(/(^|[^\w])__([^_]+?)__(?!\w)/g, '$1<strong>$2</strong>')
             .replace(/(^|[^*\w])\*([^*\s](?:[^*]*[^*\s])?)\*(?!\*)/g, '$1<em>$2</em>')
             .replace(/(^|[^\w])_([^_\s](?:[^_]*[^_\s])?)_(?!\w)/g, '$1<em>$2</em>')
             .replace(/~~([^~]+)~~/g, '<del>$1</del>')
-            .replace(/==([^=\s][^=]*?)==/g, '<mark>$1</mark>');
+            .replace(/==([^=\s][^=]*?)==/g, '<mark>$1</mark>')
+            .replace(/\u0001(\d+)\u0001/g, (_, k) => links[+k] || '');
     }
     function splitRow(line) {
         let t = line.trim();
@@ -1896,9 +1916,17 @@
 
     function wireThread(thread) {
         thread.addEventListener('contextmenu', onThreadMenu);
+        // Middle-click and drag would also navigate or open a window: block them on links.
+        thread.addEventListener('auxclick', (e) => { if (e.target.closest('a')) e.preventDefault(); });
+        thread.addEventListener('dragstart', (e) => { if (e.target.closest('a')) e.preventDefault(); });
         thread.addEventListener('click', (e) => {
-            const link = e.target.closest('a[data-ext]');
-            if (link) { e.preventDefault(); host.openExternal(link.href); return; }
+            // Every link in the thread opens outside; the GeoGebra window itself never navigates.
+            const link = e.target.closest('a');
+            if (link && thread.contains(link)) {
+                e.preventDefault();
+                if (link.hasAttribute('data-ext') && /^https:\/\//i.test(link.href)) host.openExternal(link.href);
+                return;
+            }
             const run = e.target.closest('[data-gs-run]');
             if (run) { runCodeBlock(run); return; }
             const cp = e.target.closest('[data-gs-copy]');
