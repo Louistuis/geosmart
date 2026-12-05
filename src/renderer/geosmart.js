@@ -1,6 +1,7 @@
-/* Discreet AI layer inside GeoGebra Classic 6 (renderer side).
+/* GeoSmart: the AI layer inside GeoGebra Classic 6 (renderer side).
  * - Adds a few AI items to GeoGebra's own right-click menus.
- * - Side panel (Cmd+J), quick-ask bar (Cmd+K), settings (Cmd+,).
+ * - Side panel (Cmd/Ctrl+J), command palette (Cmd/Ctrl+K), settings (Cmd/Ctrl+,).
+ * - Shows a run as it happens: plan, steps, questions, answer, changes.
  * - Executes the agent's tools against window.ggbApplet.
  */
 (function () {
@@ -18,14 +19,17 @@
             else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
             else if (v !== false && v != null) el.setAttribute(k, v === true ? '' : v);
         }
-        for (const kid of kids.flat()) if (kid != null) el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+        for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
         return el;
     };
     const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const api = () => window.ggbApplet;
     const ready = () => !!(api() && api().getXML && api().evalCommandGetLabels);
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
+    // Icons: 24 grid, 1.8 stroke, round caps, currentColor.
+    const S = (body, extra, width) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${width || 1.8}" stroke-linecap="round" stroke-linejoin="round"${extra || ''}>${body}</svg>`;
     const ICON = {
         spark: '<svg viewBox="0 0 24 24" fill="none"><path d="M12 2.5l1.9 5.6a3 3 0 0 0 1.9 1.9l5.7 1.9-5.7 1.9a3 3 0 0 0-1.9 1.9L12 21.5l-1.9-5.8a3 3 0 0 0-1.9-1.9L2.5 11.9l5.7-1.9a3 3 0 0 0 1.9-1.9z" fill="currentColor"/><path d="M19 2l.6 1.7 1.7.6-1.7.6L19 6.6l-.6-1.7-1.7-.6 1.7-.6z" fill="currentColor" opacity=".7"/></svg>',
         send: '<svg viewBox="0 0 24 24"><path d="M12 19V5m0 0l-6 6m6-6l6 6" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -33,80 +37,270 @@
         close: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
         gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
         plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
-        undo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>',
+        undo: S('<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>', '', 2),
         check: '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.2 4.2L19 7" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
         warn: '<svg viewBox="0 0 24 24"><path d="M12 8v5m0 3.5v.1" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="12" r="9.2" stroke="currentColor" stroke-width="1.8" fill="none"/></svg>',
-        explain: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.4 2.3c-.6.3-.9.8-.9 1.4v.6M12 16.8v.1"/></svg>',
-        analyse: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20h18M5 16l4-6 4 3 6-9"/></svg>',
-        draw: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l4-1 10.5-10.5a2.1 2.1 0 0 0-3-3L5 16z"/><path d="M14 6.5l3 3"/></svg>',
+        explain: S('<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.4 2.3c-.6.3-.9.8-.9 1.4v.6M12 16.8v.1"/>'),
+        analyse: S('<path d="M3 20h18M5 16l4-6 4 3 6-9"/>'),
+        draw: S('<path d="M4 20l4-1 10.5-10.5a2.1 2.1 0 0 0-3-3L5 16z"/><path d="M14 6.5l3 3"/>'),
         caret: '<svg class="gs-caret" viewBox="0 0 12 12"><path d="M3 4.5l3 3 3-3" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
         chevron: '<svg viewBox="0 0 12 12"><path d="M4.5 3l3 3-3 3" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-        enter: '<svg class="gs-enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 5v7a3 3 0 0 1-3 3H5"/><path d="M9 11l-4 4 4 4"/></svg>',
-        steps: '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.2 4.2L19 7" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-        // OpenAI's ChatGPT logo, from their Sign in with ChatGPT button assets.
+        enter: S('<path d="M20 5v7a3 3 0 0 1-3 3H5"/><path d="M9 11l-4 4 4 4"/>', ' class="gs-enter"'),
+        // one per tool kind
+        read: S('<path d="M5 7h14M5 12h14M5 17h9"/>'),
+        look: S('<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.6"/>'),
+        compute: S('<path d="M3 13h3l3 6 4-14h8"/>'),
+        plan: S('<path d="M11 6h9M11 12h9M11 18h9"/><path d="M3.5 6.2l1.4 1.4 2.6-2.8M3.5 12.2l1.4 1.4 2.6-2.8M3.5 18.2l1.4 1.4 2.6-2.8"/>'),
+        askq: S('<path d="M20 12a8 8 0 0 1-11.8 7L4 20l1-4.2A8 8 0 1 1 20 12z"/><path d="M9.8 9.7a2.3 2.3 0 1 1 3.3 2.1c-.6.3-1 .8-1 1.4M12.1 16.2v.1"/>'),
+        tool: S('<circle cx="12" cy="12" r="3.2"/>'),
+        // misc
+        copy: S('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>'),
+        retry: S('<path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4.5h-4.5"/>'),
+        tex: S('<path d="M18 5H7l6 7-6 7h11"/>'),
+        back: S('<path d="M14.5 5.5L8 12l6.5 6.5"/>', '', 2),
+        down: S('<path d="M12 5v14m0 0l-6-6m6 6l6-6"/>', '', 2),
+        panel: S('<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M14.5 5v14"/>'),
+        theme: S('<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"/>'),
+        mouse: S('<rect x="6.5" y="3" width="11" height="18" rx="5.5"/><path d="M12 3v7M12 10h5.5"/>'),
+        key: S('<rect x="3" y="6.5" width="18" height="11" rx="2.5"/><path d="M7 10.5h.1M11 10.5h.1M15 10.5h.1M8 14h8"/>'),
+        shape: S('<path d="M12 4.5L20.5 19h-17z"/>'),
+        answer: S('<circle cx="12" cy="12" r="9"/><path d="M8 12.3l2.8 2.8L16 9.6"/>'),
         chatgpt: '<svg viewBox="0 0 21 21" fill="none" aria-hidden="true"><path d="M11.8102 19.1625C11.2327 19.1625 10.6841 19.0528 10.1643 18.8334C9.64459 18.6139 9.18259 18.3078 8.77834 17.9151C8.33944 18.0653 7.88322 18.1404 7.40967 18.1404C6.63582 18.1404 5.91972 17.9498 5.26137 17.5686C4.60302 17.1875 4.07172 16.6677 3.66747 16.0094C3.27477 15.351 3.07842 14.6176 3.07842 13.8091C3.07842 13.4742 3.12462 13.1103 3.21702 12.7176C2.75502 12.2903 2.39697 11.7994 2.14287 11.245C1.88877 10.679 1.76172 10.09 1.76172 9.47785C1.76172 8.85415 1.89454 8.25355 2.16019 7.67605C2.42584 7.09855 2.79544 6.6019 3.26899 6.1861C3.75409 5.75875 4.31427 5.46422 4.94952 5.30252C5.07657 4.64417 5.34222 4.05512 5.74647 3.53537C6.16227 3.00407 6.67047 2.58827 7.27107 2.28797C7.87167 1.98767 8.51269 1.83752 9.19414 1.83752C9.77164 1.83752 10.3203 1.94725 10.84 2.1667C11.3598 2.38615 11.8218 2.69222 12.226 3.08492C12.6649 2.93477 13.1211 2.8597 13.5947 2.8597C14.3685 2.8597 15.0846 3.05027 15.743 3.43142C16.4013 3.81257 16.9269 4.33232 17.3196 4.99067C17.7238 5.64902 17.9259 6.38245 17.9259 7.19095C17.9259 7.5259 17.8797 7.88973 17.7873 8.28242C18.2493 8.70977 18.6074 9.20643 18.8615 9.77238C19.1156 10.3268 19.2426 10.91 19.2426 11.5222C19.2426 12.1459 19.1098 12.7465 18.8442 13.324C18.5785 13.9015 18.2031 14.4039 17.718 14.8313C17.2445 15.2471 16.6901 15.5358 16.0548 15.6975C15.9278 16.3559 15.6564 16.9449 15.2406 17.4647C14.8363 17.996 14.3339 18.4118 13.7333 18.7121C13.1327 19.0124 12.4917 19.1625 11.8102 19.1625ZM7.53094 16.9969C8.10844 16.9969 8.61087 16.8756 9.03822 16.6331L12.2953 14.762C12.4108 14.6811 12.4686 14.5714 12.4686 14.4328V12.9429L8.27592 15.351C8.02182 15.5012 7.76772 15.5012 7.51362 15.351L4.23919 13.4626C4.23919 13.4973 4.23342 13.5377 4.22187 13.5839C4.22187 13.6301 4.22187 13.6994 4.22187 13.7918C4.22187 14.3808 4.36047 14.9237 4.63767 15.4203C4.92642 15.9054 5.32489 16.2866 5.83309 16.5638C6.34129 16.8525 6.90724 16.9969 7.53094 16.9969ZM7.70419 14.1729C7.77349 14.2076 7.83702 14.2249 7.89477 14.2249C7.95252 14.2249 8.01027 14.2076 8.06802 14.1729L9.36739 13.4279L5.19207 11.0024C4.93797 10.8523 4.81092 10.6271 4.81092 10.3268V6.56725C4.23342 6.82135 3.77142 7.21405 3.42492 7.74535C3.07842 8.2651 2.90517 8.8426 2.90517 9.47785C2.90517 10.0438 3.04954 10.5866 3.33829 11.1064C3.62704 11.6261 4.00242 12.0189 4.46442 12.2845L7.70419 14.1729ZM11.8102 18.0191C12.4224 18.0191 12.9768 17.8805 13.4734 17.6033C13.9701 17.3261 14.3628 16.9449 14.6515 16.4598C14.9403 15.9747 15.0846 15.4319 15.0846 14.8313V11.0891C15.0846 10.9505 15.0269 10.8465 14.9114 10.7772L13.5947 10.0149V14.8486C13.5947 15.1489 13.4676 15.3741 13.2135 15.5243L9.93912 17.4127C10.5051 17.817 11.1288 18.0191 11.8102 18.0191ZM12.4686 11.6781V9.32192L10.5108 8.21312L8.53579 9.32192V11.6781L10.5108 12.7869L12.4686 11.6781ZM7.40967 6.15145C7.40967 5.85115 7.53672 5.62592 7.79082 5.47577L11.0652 3.58735C10.4993 3.1831 9.87559 2.98097 9.19414 2.98097C8.58199 2.98097 8.02759 3.11957 7.53094 3.39677C7.03429 3.67397 6.64159 4.05512 6.35284 4.54022C6.07564 5.02532 5.93704 5.56817 5.93704 6.16878V9.89365C5.93704 10.0323 5.99479 10.142 6.11029 10.2228L7.40967 10.9851V6.15145ZM16.2108 14.4328C16.7883 14.1787 17.2445 13.786 17.5794 13.2547C17.9259 12.7234 18.0992 12.1459 18.0992 11.5222C18.0992 10.9562 17.9548 10.4134 17.6661 9.89365C17.3773 9.3739 17.0019 8.9812 16.5399 8.71555L13.3002 6.84445C13.2309 6.79825 13.1673 6.78092 13.1096 6.79248C13.0518 6.79248 12.9941 6.8098 12.9363 6.84445L11.637 7.5721L15.8296 10.0149C15.9567 10.0842 16.0491 10.1766 16.1068 10.2921C16.1761 10.3961 16.2108 10.5231 16.2108 10.6733V14.4328ZM12.7284 5.6317C12.9825 5.47 13.2366 5.47 13.4907 5.6317L16.7825 7.55477C16.7825 7.47393 16.7825 7.36997 16.7825 7.24292C16.7825 6.68852 16.6439 6.163 16.3667 5.66635C16.101 5.15815 15.7141 4.7539 15.2059 4.4536C14.7093 4.1533 14.1318 4.00315 13.4734 4.00315C12.8959 4.00315 12.3935 4.12442 11.9661 4.36697L8.70904 6.23808C8.59354 6.31892 8.53579 6.42865 8.53579 6.56725V8.0572L12.7284 5.6317Z" fill="currentColor"/></svg>',
     };
     const svgImg = (svg, color) => 'data:image/svg+xml;utf8,' + encodeURIComponent(svg.replace('<svg ', `<svg xmlns="http://www.w3.org/2000/svg" style="color:${color}" `));
 
     // ---------- platform ----------
-    const IS_MAC = /Mac/i.test(navigator.platform || navigator.userAgent);
-    const MOD = IS_MAC ? '⌘' : 'Ctrl+';
-    const SHIFT_MOD = IS_MAC ? '⇧⌘' : 'Ctrl+Shift+';
+    // let, not const: the test hook can switch them to check the other platform's labels.
+    let IS_MAC = /Mac/i.test(navigator.platform || navigator.userAgent);
+    let MOD = IS_MAC ? '⌘' : 'Ctrl+';
+    let SHIFT_MOD = IS_MAC ? '⇧⌘' : 'Ctrl+Shift+';
     const modKey = (e) => (IS_MAC ? e.metaKey : e.ctrlKey);
 
     // ---------- language ----------
     const LANG = (new URLSearchParams(location.search).get('lang') || navigator.language || 'en').replace('_', '-');
     const NB = /^(nb|nn|no)\b/i.test(LANG);
-    const T = NB ? {
-        explain: (o) => `Forklar ${o} med KI`, analyse: (o) => `Analyser ${o} med KI`, build: (o) => `Bygg videre fra ${o} med KI`,
-        work: (o) => `Bruk ${o} med KI`, draw: 'Tegn her med KI…', ask: 'Spør KI…', placeholder: 'Spør KI…',
-        quick: 'Be KI tegne, løse eller forklare…', about: 'Om ',
-        pExplain: (o) => `Forklar ${o}: hva det er, hvordan det er definert og hva det viser.`,
-        pAnalyse: (o) => `Analyser ${o}: viktige egenskaper (nullpunkter, ekstremalpunkter, skjæringspunkter, asymptoter eller sentrum og radius, det som er relevant). Marker de viktige punktene i grafikkfeltet.`,
-        pBuild: (o) => `Foreslå noen nyttige konstruksjoner med utgangspunkt i punktet ${o}, og lag den som passer best med resten av konstruksjonen min.`,
-        pWork: (o) => `Bruk ${o} til å finne ut det som er interessant eller nødvendig her, og vis stegene.`,
-        pExplainAll: 'Forklar konstruksjonen min steg for steg: hva hvert objekt er og hvordan de henger sammen.',
-        pCheck: 'Sjekk konstruksjonen og eventuelle utregninger for feil. Pek ut det som er galt eller mistenkelig og hvordan det kan rettes. Ikke endre noe med mindre det åpenbart er feil.',
-        greet: 'Hva skal vi jobbe med?', greetSub: 'Spør om konstruksjonen, eller høyreklikk noe i GeoGebra.',
-        sug: ['Tegn f(x) = x³ − 3x og marker ekstremalpunktene', 'Forklar konstruksjonen min steg for steg', 'Lag en glider som roterer en trekant', 'Sjekk arbeidet mitt for feil'],
-        steps: (n) => `${n} steg`, failed: (n) => `${n} feilet`, showSteps: 'Vis steg', hideSteps: 'Skjul steg', earlier: (n) => `${n} tidligere steg`,
-        working: 'Jobber', thinking: 'Tenker', reasoning: 'Resonnering', undo: 'Angre endringene', undone: 'Angret',
-        newChat: 'Ny samtale', settingsT: 'Innstillinger', close: 'Lukk', hintSend: 'Enter sender, Shift+Enter gir ny linje', allSettings: 'Alle innstillinger…', effort: 'Innsats', addKey: 'Legg til nøkkel', signInT: 'Logg inn',
-        qAsk: 'Spør', qChoose: 'Velg', qClose: 'Lukk', qExplain: (o) => `Forklar ${o}`, qAnalyse: (o) => `Analyser ${o}`, qWork: (o) => `Bruk ${o}`, qDraw: 'Tegn noe her', qExplainAll: 'Forklar konstruksjonen min', qCheck: 'Sjekk arbeidet mitt',
-    } : {
-        explain: (o) => `Explain ${o} with AI`, analyse: (o) => `Analyse ${o} with AI`, build: (o) => `Build from ${o} with AI`,
-        work: (o) => `Work with ${o} using AI`, draw: 'Draw here with AI…', ask: 'Ask AI…', placeholder: 'Ask AI…',
-        quick: 'Ask AI to draw, solve or explain…', about: 'About ',
-        pExplain: (o) => `Explain ${o}: what it is, how it is defined and what it shows.`,
-        pAnalyse: (o) => `Analyse ${o}: key features (zeros, extrema, intercepts, asymptotes or centre and radius, as relevant). Mark the important points on the graph.`,
-        pBuild: (o) => `Suggest a few useful constructions starting from point ${o} and build the one that fits the rest of my construction best.`,
-        pWork: (o) => `Use ${o} to work out anything interesting or required here, showing the steps.`,
-        pExplainAll: 'Explain my construction step by step: what each object is and how they relate.',
-        pCheck: 'Check my construction and any calculations for mistakes. Point out anything wrong or suspicious and how to fix it. Do not change anything unless it is clearly broken.',
-        greet: 'What should we work on?', greetSub: 'Ask about your construction, or right-click anything in GeoGebra.',
-        sug: ['Draw f(x) = x³ − 3x and mark its extrema', 'Explain my construction step by step', 'Make a slider that rotates a triangle', 'Check my work for mistakes'],
-        steps: (n) => (n === 1 ? "1 step" : `${n} steps`), failed: (n) => `${n} failed`, showSteps: 'Show steps', hideSteps: 'Hide steps', earlier: (n) => (n === 1 ? "1 earlier step" : `${n} earlier steps`),
-        working: 'Working', thinking: 'Thinking', reasoning: 'Reasoning', undo: 'Undo changes', undone: 'Undone',
-        newChat: 'New chat', settingsT: 'Settings', close: 'Close', hintSend: 'Enter to send, Shift+Enter for a new line', allSettings: 'All settings…', effort: 'Effort', addKey: 'Add key', signInT: 'Sign in',
-        qAsk: 'Ask', qChoose: 'Choose', qClose: 'Close', qExplain: (o) => `Explain ${o}`, qAnalyse: (o) => `Analyse ${o}`, qWork: (o) => `Work with ${o}`, qDraw: 'Draw something here', qExplainAll: 'Explain my construction', qCheck: 'Check my work',
+    const STR = {
+        en: {
+            // GeoGebra's right-click menus
+            explain: (o) => `Explain ${o} with AI`, analyse: (o) => `Analyse ${o} with AI`, build: (o) => `Build from ${o} with AI`,
+            work: (o) => `Work with ${o} using AI`, draw: 'Draw here with AI…', ask: 'Ask AI…', about: 'About ',
+            thePoint: (x, y) => `the point (${x}, ${y})`,
+            pExplain: (o) => `Explain ${o}: what it is, how it is defined and what it shows.`,
+            pAnalyse: (o) => `Analyse ${o}: key features (zeros, extrema, intercepts, asymptotes or centre and radius, as relevant). Mark the important points on the graph.`,
+            pBuild: (o) => `Suggest a few useful constructions starting from point ${o} and build the one that fits the rest of my construction best.`,
+            pWork: (o) => `Use ${o} to work out anything interesting or required here, showing the steps.`,
+            pExplainAll: 'Explain my construction step by step: what each object is and how they relate.',
+            pCheck: 'Check my construction and any calculations for mistakes. Point out anything wrong or suspicious and how to fix it. Do not change anything unless it is clearly broken.',
+            // panel
+            panelLabel: 'GeoSmart, AI assistant', placeholder: 'Ask GeoSmart…', answerPh: 'Type your answer…',
+            greet: 'What should we work on?', greetSub: 'GeoSmart is an AI that works inside your GeoGebra. It can draw, solve, check and explain.',
+            examples: 'Try one of these',
+            ex: [
+                ['draw', 'Draw', 'Draw f(x) = x³ − 3x and mark its extrema'],
+                ['explain', 'Explain', 'Explain my construction step by step'],
+                ['build', 'Build', 'Make a slider that rotates a triangle'],
+                ['check', 'Check', 'Check my work for mistakes'],
+                ['solve', 'Solve', 'Find the tangents to y = x² that pass through (1, −3)'],
+                ['hard', 'Hard problem', 'A 100 m fence along a river: which rectangle has the largest area? Show it with a slider and prove it.'],
+            ],
+            tipRight: 'Right-click anything in GeoGebra to ask about it.', tipQuick: 'asks from anywhere.',
+            whatCan: 'What can it do?',
+            setupTitle: 'Connect an AI to start', setupSub: 'Sign in with your ChatGPT plan, or add an API key for Claude, OpenAI or Gemini.', setupSubKeys: 'Add your own API key. It stays on this computer.', setupBtn: 'Set up',
+            newChat: 'New chat', settingsT: 'Settings', close: 'Close', help: 'What can it do?', resize: 'Resize the panel', quickT: 'Ask or run a command',
+            send: 'Send', stop: 'Stop', jump: 'Jump to latest',
+            editsOn: 'Can edit', editsOff: 'Read only',
+            editsOnTitle: 'The AI may change your construction. Click to make it read only.',
+            editsOffTitle: 'The AI can only read and explain. Click to allow changes.',
+            modelTitle: 'Model and effort', planTitle: 'Using your ChatGPT plan', allSettings: 'All settings…', effort: 'Effort', addKey: 'Add key', signInT: 'Sign in',
+            // a run
+            working: 'Working', thinking: 'Thinking', reasoning: 'Reasoning', noSummary: '_No summary._', waiting: 'Waiting for your answer',
+            steps: (n) => (n === 1 ? '1 step' : `${n} steps`), failed: (n) => `${n} failed`, showSteps: 'Show steps', hideSteps: 'Hide steps', earlier: (n) => (n === 1 ? '1 earlier step' : `${n} earlier steps`),
+            step: (n) => `step ${n}`, stepOf: (n, m) => `step ${n} of ${m}`, secs: (s) => `${s} s`,
+            plan: 'Plan', planCount: (d, n) => `${d} of ${n}`, planDone: (n) => `${n} of ${n} done`, show: 'Show', hide: 'Hide',
+            askTitle: 'Question for you', skip: 'Skip', skipped: 'Skipped', orType: 'Or type your own answer',
+            result: 'Answer', copy: 'Copy', copied: 'Copied', checked: 'Checked', checkFailed: 'Check did not pass',
+            changed: 'Changed your construction', added: (n) => (n === 1 ? '1 new object' : `${n} new objects`), removed: (n) => `${n} removed`,
+            undo: 'Undo', undone: 'Undone', undoTitle: 'Undo everything this reply changed',
+            stopped: 'Stopped.', needKey: (p) => `Add your ${p} API key to start.`, needSignIn: (p) => `Sign in with ${p} to start.`, openSettings: 'Open Settings',
+            usageTitle: 'Tokens used (in, with cached / out)', usage: (i, o) => `${i} in · ${o} out`,
+            tool: {
+                get_construction: 'Read the construction', inspect_object: 'Inspected', cas: 'Calculated', look: 'Looked at the drawing',
+                run_commands: 'Ran', style_object: 'Styled', delete_objects: 'Deleted', set_view: 'Moved the view',
+                ggb_api: 'Used GeoGebra', get_xml: 'Read the file', set_xml: 'Changed the file', list_api: 'Listed what GeoGebra can do',
+            },
+            wholeFile: 'whole file', replaceAll: 'replace all', merge: 'merge',
+            // what it can do
+            capTitle: 'What GeoSmart can do', capIntro: 'It works in your GeoGebra file with the tools below. You see every step it takes.',
+            capKinds: {
+                read: ['Read', 'Reads your objects, values and definitions.'],
+                look: ['Look', 'Looks at the drawing, like you do.'],
+                compute: ['Calculate', 'Solves and simplifies exactly with GeoGebra CAS.'],
+                edit: ['Draw and change', 'Creates, styles, moves and deletes objects.'],
+                plan: ['Plan', 'Splits a big task into steps and ticks them off.'],
+                ask: ['Ask you', 'Asks when something is unclear, then carries on.'],
+                tool: ['More', 'Other tools.'],
+            },
+            capBuiltin: {
+                read: ['Objects and values', 'Definitions', 'The file itself'], look: ['Graphics view'], compute: ['CAS'],
+                edit: ['GeoGebra commands', 'Colours and styles', 'View and zoom', 'Delete', 'Everything in GeoGebra'],
+            },
+            capOff: 'Off', capTurnOn: 'Turn on', capUndo: 'Every change can be undone with one click.',
+            capWays: 'Ways to ask', wAsk: 'Ask or run a command', wPanel: 'Show or hide this panel', wNew: 'New chat', wSettings: 'Settings', wStop: 'Stop the AI', wRight: 'Right-click an object or the drawing', wRightKey: 'Right-click',
+            capAbout: (v) => `GeoSmart ${v}. An unofficial add-on, not made by GeoGebra.`, back: 'Back',
+            // command palette
+            quick: 'Ask, or type a command…', qSuggest: 'Suggestions', qCommands: 'Commands', qAskTag: 'Ask AI', qEnter: 'Choose', qMove: 'Move', qClose: 'Close',
+            qExplain: (o) => `Explain ${o}`, qAnalyse: (o) => `Analyse ${o}`, qWork: (o) => `Work with ${o}`, qExplainAll: 'Explain my construction', qCheck: 'Check my work',
+            cPanel: 'Show or hide the panel', cAllow: 'Allow changes to my construction', cReadOnly: 'Make the AI read only', cDark: 'Dark appearance', cLight: 'Light appearance', cCopyChat: 'Copy whole chat',
+            // message menu and editing
+            copySel: 'Copy selection', copyTex: 'Copy LaTeX', copyCode: 'Copy code', runGgb: 'Run in GeoGebra', copyMsg: 'Copy message', editMsg: 'Edit message',
+            copyReply: 'Copy reply', copyMd: 'Copy as Markdown', copyAnswer: 'Copy answer', editQ: 'Edit question', retry: 'Try again',
+            editHint: 'Replies after this are replaced', cancel: 'Cancel', edited: 'Edited', texCopied: 'LaTeX copied', texTitle: 'Click to copy LaTeX',
+            done: 'Done', ranN: (n) => `Ran ${n} commands`, failedN: (f, n) => `${f} of ${n} did not work`, code: 'Code', you: 'You', remove: 'Remove',
+            // settings
+            sTitle: 'Settings', sProvider: 'Which AI', sProviderHelp: 'Pick the AI that answers.', sSwitch: 'Switching starts a new chat.',
+            provName: { anthropic: 'Claude', chatgpt: 'ChatGPT', openai: 'OpenAI', gemini: 'Gemini' }, provPop: { anthropic: 'Claude', chatgpt: 'ChatGPT plan', openai: 'OpenAI', gemini: 'Gemini' },
+            provSub: { anthropic: 'API key', chatgpt: 'Your plan, no key', openai: 'API key', gemini: 'API key' },
+            ready: 'Ready', notSet: 'Not set up',
+            sConnect: (p) => `Connect ${p}`, sKey: (p) => `${p} API key`, keyPh: 'API key', keySavedPh: (hint) => `Saved (${hint}). Paste a new key to replace it.`,
+            keySaved: (store, hint) => `Key saved in ${store} (${hint}).`, keyNone: (p) => `No key yet. GeoSmart uses your own ${p} API key.`,
+            keyTesting: 'Testing saved key…', keyChecking: 'Checking key…', savedDot: 'Saved.', save: 'Save', test: 'Test',
+            keyGet: 'Get a key at ', keyStored: (store, p) => `. It is stored in ${store} and only sent to ${p}.`, removeKey: 'Remove saved key',
+            cgBtn: 'Continue with ChatGPT', cgWaiting: 'Waiting for your browser…', cgFinish: 'Finish signing in in your browser, then come back here.', cgFailed: 'Sign-in failed.',
+            signOut: 'Sign out', manage: 'Manage usage', cgHelp: 'Sign-in happens on openai.com. GeoSmart never sees your password.', checking: 'Checking…', readyDot: 'Ready.', notAvail: 'Not available.',
+            sModel: 'Model', sModelHelp: 'The version of the AI. If you are unsure, keep the first one.',
+            sEffort: 'Effort', sEffortHelp: 'How long it thinks before it answers.',
+            effortSeg: { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra', max: 'Max' },
+            effortName: { none: 'Fast', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' },
+            effortHelp: {
+                low: 'Fastest and cheapest. Good for quick drawings and simple questions.',
+                medium: 'Balanced. A good default for most homework and constructions.',
+                high: 'Thinks longer. Better for proofs, tricky geometry and multi-step builds.',
+                xhigh: 'Extra careful. For hard problems where accuracy matters most.',
+                max: 'No limit on effort. Slowest and most expensive.',
+            },
+            sAllow: 'What it may do', allowEdits: 'Let the AI change my construction', allowEditsSub: 'Off means it can read, look and explain, but never changes your drawing.',
+            showThinking: 'Show how it reasoned', showThinkingSub: 'A short summary you can open above each answer.',
+            sLook: 'Appearance', auto: 'Auto', autoSub: 'Follows your system', light: 'Light', dark: 'Dark',
+        },
+        nb: {
+            explain: (o) => `Forklar ${o} med KI`, analyse: (o) => `Analyser ${o} med KI`, build: (o) => `Bygg videre fra ${o} med KI`,
+            work: (o) => `Bruk ${o} med KI`, draw: 'Tegn her med KI…', ask: 'Spør KI…', about: 'Om ',
+            thePoint: (x, y) => `punktet (${x}, ${y})`,
+            pExplain: (o) => `Forklar ${o}: hva det er, hvordan det er definert og hva det viser.`,
+            pAnalyse: (o) => `Analyser ${o}: viktige egenskaper (nullpunkter, ekstremalpunkter, skjæringspunkter, asymptoter eller sentrum og radius, det som er relevant). Marker de viktige punktene i grafikkfeltet.`,
+            pBuild: (o) => `Foreslå noen nyttige konstruksjoner med utgangspunkt i punktet ${o}, og lag den som passer best med resten av konstruksjonen min.`,
+            pWork: (o) => `Bruk ${o} til å finne ut det som er interessant eller nødvendig her, og vis stegene.`,
+            pExplainAll: 'Forklar konstruksjonen min steg for steg: hva hvert objekt er og hvordan de henger sammen.',
+            pCheck: 'Sjekk konstruksjonen og eventuelle utregninger for feil. Pek ut det som er galt eller mistenkelig og hvordan det kan rettes. Ikke endre noe med mindre det åpenbart er feil.',
+            panelLabel: 'GeoSmart, KI-assistent', placeholder: 'Spør GeoSmart…', answerPh: 'Skriv svaret ditt…',
+            greet: 'Hva skal vi jobbe med?', greetSub: 'GeoSmart er en KI som jobber inne i GeoGebra. Den kan tegne, løse, sjekke og forklare.',
+            examples: 'Prøv en av disse',
+            ex: [
+                ['draw', 'Tegn', 'Tegn f(x) = x³ − 3x og marker ekstremalpunktene'],
+                ['explain', 'Forklar', 'Forklar konstruksjonen min steg for steg'],
+                ['build', 'Bygg', 'Lag en glider som roterer en trekant'],
+                ['check', 'Sjekk', 'Sjekk arbeidet mitt for feil'],
+                ['solve', 'Løs', 'Finn tangentene til y = x² som går gjennom (1, −3)'],
+                ['hard', 'Vanskelig oppgave', 'Et gjerde på 100 m langs en elv: hvilket rektangel gir størst areal? Vis det med en glider og bevis det.'],
+            ],
+            tipRight: 'Høyreklikk hva som helst i GeoGebra for å spørre om det.', tipQuick: 'spør fra hvor som helst.',
+            whatCan: 'Hva kan den gjøre?',
+            setupTitle: 'Koble til en KI for å starte', setupSub: 'Logg inn med ChatGPT-abonnementet ditt, eller legg til en API-nøkkel for Claude, OpenAI eller Gemini.', setupSubKeys: 'Legg til din egen API-nøkkel. Den blir på denne maskinen.', setupBtn: 'Sett opp',
+            newChat: 'Ny samtale', settingsT: 'Innstillinger', close: 'Lukk', help: 'Hva kan den gjøre?', resize: 'Endre bredden på panelet', quickT: 'Spør eller kjør en kommando',
+            send: 'Send', stop: 'Stopp', jump: 'Gå til siste',
+            editsOn: 'Kan endre', editsOff: 'Bare lese',
+            editsOnTitle: 'KI-en kan endre konstruksjonen din. Klikk for bare lesing.',
+            editsOffTitle: 'KI-en kan bare lese og forklare. Klikk for å tillate endringer.',
+            modelTitle: 'Modell og innsats', planTitle: 'Bruker ChatGPT-abonnementet ditt', allSettings: 'Alle innstillinger…', effort: 'Innsats', addKey: 'Legg til nøkkel', signInT: 'Logg inn',
+            working: 'Jobber', thinking: 'Tenker', reasoning: 'Resonnering', noSummary: '_Ingen oppsummering._', waiting: 'Venter på svaret ditt',
+            steps: (n) => `${n} steg`, failed: (n) => `${n} feilet`, showSteps: 'Vis steg', hideSteps: 'Skjul steg', earlier: (n) => `${n} tidligere steg`,
+            step: (n) => `steg ${n}`, stepOf: (n, m) => `steg ${n} av ${m}`, secs: (s) => `${s} s`,
+            plan: 'Plan', planCount: (d, n) => `${d} av ${n}`, planDone: (n) => `${n} av ${n} ferdig`, show: 'Vis', hide: 'Skjul',
+            askTitle: 'Spørsmål til deg', skip: 'Hopp over', skipped: 'Hoppet over', orType: 'Eller skriv ditt eget svar',
+            result: 'Svar', copy: 'Kopier', copied: 'Kopiert', checked: 'Sjekket', checkFailed: 'Sjekken gikk ikke gjennom',
+            changed: 'Endret konstruksjonen din', added: (n) => (n === 1 ? '1 nytt objekt' : `${n} nye objekter`), removed: (n) => `${n} fjernet`,
+            undo: 'Angre', undone: 'Angret', undoTitle: 'Angre alt dette svaret endret',
+            stopped: 'Stoppet.', needKey: (p) => `Legg til API-nøkkelen din for ${p} for å starte.`, needSignIn: (p) => `Logg inn med ${p} for å starte.`, openSettings: 'Åpne innstillinger',
+            usageTitle: 'Brukte tokens (inn, med hurtiglager / ut)', usage: (i, o) => `${i} inn · ${o} ut`,
+            tool: {
+                get_construction: 'Leste konstruksjonen', inspect_object: 'Undersøkte', cas: 'Regnet ut', look: 'Så på tegningen',
+                run_commands: 'Kjørte', style_object: 'Endret stil på', delete_objects: 'Slettet', set_view: 'Flyttet visningen',
+                ggb_api: 'Brukte GeoGebra', get_xml: 'Leste filen', set_xml: 'Endret filen', list_api: 'Listet opp det GeoGebra kan',
+            },
+            wholeFile: 'hele filen', replaceAll: 'erstatt alt', merge: 'flett inn',
+            capTitle: 'Hva GeoSmart kan gjøre', capIntro: 'Den jobber i GeoGebra-filen din med verktøyene under. Du ser hvert steg den tar.',
+            capKinds: {
+                read: ['Lese', 'Leser objektene, verdiene og definisjonene dine.'],
+                look: ['Se', 'Ser på tegningen, slik du gjør.'],
+                compute: ['Regne', 'Løser og forenkler eksakt med GeoGebra CAS.'],
+                edit: ['Tegne og endre', 'Lager, stiler, flytter og sletter objekter.'],
+                plan: ['Planlegge', 'Deler en stor oppgave i steg og krysser dem av.'],
+                ask: ['Spørre deg', 'Spør når noe er uklart, og fortsetter så.'],
+                tool: ['Mer', 'Andre verktøy.'],
+            },
+            capBuiltin: {
+                read: ['Objekter og verdier', 'Definisjoner', 'Selve filen'], look: ['Grafikkfeltet'], compute: ['CAS'],
+                edit: ['GeoGebra-kommandoer', 'Farger og stil', 'Visning og zoom', 'Sletting', 'Alt i GeoGebra'],
+            },
+            capOff: 'Av', capTurnOn: 'Slå på', capUndo: 'Hver endring kan angres med ett klikk.',
+            capWays: 'Måter å spørre på', wAsk: 'Spør eller kjør en kommando', wPanel: 'Vis eller skjul dette panelet', wNew: 'Ny samtale', wSettings: 'Innstillinger', wStop: 'Stopp KI-en', wRight: 'Høyreklikk et objekt eller tegningen', wRightKey: 'Høyreklikk',
+            capAbout: (v) => `GeoSmart ${v}. Et uoffisielt tillegg, ikke laget av GeoGebra.`, back: 'Tilbake',
+            quick: 'Spør, eller skriv en kommando…', qSuggest: 'Forslag', qCommands: 'Kommandoer', qAskTag: 'Spør KI', qEnter: 'Velg', qMove: 'Flytt', qClose: 'Lukk',
+            qExplain: (o) => `Forklar ${o}`, qAnalyse: (o) => `Analyser ${o}`, qWork: (o) => `Bruk ${o}`, qExplainAll: 'Forklar konstruksjonen min', qCheck: 'Sjekk arbeidet mitt',
+            cPanel: 'Vis eller skjul panelet', cAllow: 'Tillat endringer i konstruksjonen min', cReadOnly: 'La KI-en bare lese', cDark: 'Mørkt utseende', cLight: 'Lyst utseende', cCopyChat: 'Kopier hele samtalen',
+            copySel: 'Kopier utvalget', copyTex: 'Kopier LaTeX', copyCode: 'Kopier koden', runGgb: 'Kjør i GeoGebra', copyMsg: 'Kopier meldingen', editMsg: 'Rediger meldingen',
+            copyReply: 'Kopier svaret', copyMd: 'Kopier som Markdown', copyAnswer: 'Kopier svaret', editQ: 'Rediger spørsmålet', retry: 'Prøv igjen',
+            editHint: 'Svarene etter dette erstattes', cancel: 'Avbryt', edited: 'Redigert', texCopied: 'LaTeX kopiert', texTitle: 'Klikk for å kopiere LaTeX',
+            done: 'Ferdig', ranN: (n) => `Kjørte ${n} kommandoer`, failedN: (f, n) => `${f} av ${n} virket ikke`, code: 'Kode', you: 'Du', remove: 'Fjern',
+            sTitle: 'Innstillinger', sProvider: 'Hvilken KI', sProviderHelp: 'Velg KI-en som svarer.', sSwitch: 'Bytte starter en ny samtale.',
+            provName: { anthropic: 'Claude', chatgpt: 'ChatGPT', openai: 'OpenAI', gemini: 'Gemini' }, provPop: { anthropic: 'Claude', chatgpt: 'ChatGPT-abonnement', openai: 'OpenAI', gemini: 'Gemini' },
+            provSub: { anthropic: 'API-nøkkel', chatgpt: 'Abonnementet ditt, ingen nøkkel', openai: 'API-nøkkel', gemini: 'API-nøkkel' },
+            ready: 'Klar', notSet: 'Ikke satt opp',
+            sConnect: (p) => `Koble til ${p}`, sKey: (p) => `API-nøkkel for ${p}`, keyPh: 'API-nøkkel', keySavedPh: (hint) => `Lagret (${hint}). Lim inn en ny nøkkel for å erstatte den.`,
+            keySaved: (store, hint) => `Nøkkelen er lagret i ${store} (${hint}).`, keyNone: (p) => `Ingen nøkkel ennå. GeoSmart bruker din egen API-nøkkel for ${p}.`,
+            keyTesting: 'Tester lagret nøkkel…', keyChecking: 'Sjekker nøkkelen…', savedDot: 'Lagret.', save: 'Lagre', test: 'Test',
+            keyGet: 'Få en nøkkel på ', keyStored: (store, p) => `. Den lagres i ${store} og sendes bare til ${p}.`, removeKey: 'Fjern lagret nøkkel',
+            cgBtn: 'Fortsett med ChatGPT', cgWaiting: 'Venter på nettleseren…', cgFinish: 'Fullfør innloggingen i nettleseren, og kom så tilbake hit.', cgFailed: 'Innloggingen feilet.',
+            signOut: 'Logg ut', manage: 'Se forbruk', cgHelp: 'Innloggingen skjer på openai.com. GeoSmart ser aldri passordet ditt.', checking: 'Sjekker…', readyDot: 'Klar.', notAvail: 'Ikke tilgjengelig.',
+            sModel: 'Modell', sModelHelp: 'Versjonen av KI-en. Er du usikker, behold den første.',
+            sEffort: 'Innsats', sEffortHelp: 'Hvor lenge den tenker før den svarer.',
+            effortSeg: { low: 'Lav', medium: 'Middels', high: 'Høy', xhigh: 'Ekstra', max: 'Maks' },
+            effortName: { none: 'Rask', minimal: 'Minimal', low: 'Lav', medium: 'Middels', high: 'Høy', xhigh: 'Ekstra høy', max: 'Maks' },
+            effortHelp: {
+                low: 'Raskest og billigst. Bra for enkle tegninger og korte spørsmål.',
+                medium: 'Balansert. Et godt valg for de fleste oppgaver og konstruksjoner.',
+                high: 'Tenker lenger. Bedre for bevis, vanskelig geometri og bygg i flere steg.',
+                xhigh: 'Ekstra grundig. For vanskelige oppgaver der nøyaktighet betyr mest.',
+                max: 'Ingen grense for innsats. Tregest og dyrest.',
+            },
+            sAllow: 'Hva den får gjøre', allowEdits: 'La KI-en endre konstruksjonen min', allowEditsSub: 'Av betyr at den kan lese, se og forklare, men aldri endrer tegningen din.',
+            showThinking: 'Vis hvordan den resonnerte', showThinkingSub: 'En kort oppsummering du kan åpne over hvert svar.',
+            sLook: 'Utseende', auto: 'Auto', autoSub: 'Følger systemet', light: 'Lyst', dark: 'Mørkt',
+        },
     };
+    let T = STR[NB ? 'nb' : 'en'];
 
     // ---------- state ----------
     let settings = null;
     let panelOpen = false;
-    let currentRun = null; // { runId, el, ... }
-    let pendingContext = null; // { label, text } shown as a chip above the composer
+    let currentRun = null; // the reply being written, see beginTurn()
+    let pendingContext = null; // { label, target } shown as a chip above the composer
     const turns = []; // one per question: { text, target, userEl, bot, runId, raw }
-    const PANEL_W = 400;
+    const PANEL_MIN = 320, PANEL_MAX = 640, PANEL_DEFAULT = 400, GGB_MIN = 480;
+    let panelW = PANEL_DEFAULT;
+    try { const w = +localStorage.getItem('gs.panelW'); if (w >= PANEL_MIN && w <= PANEL_MAX) panelW = w; } catch (e) { /* storage may be blocked */ }
 
     async function refreshSettings() {
         settings = await host.getSettings();
         applyTheme();
         renderModelChip();
+        renderEditsChip();
+        renderSetup();
         return settings;
     }
     // Light or dark panel: the setting, or the system when it is Auto.
     const darkQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+    const isDark = () => document.documentElement.getAttribute('data-gs-theme') === 'dark';
     function applyTheme() {
         const pref = (settings && settings.theme) || 'auto';
         const dark = pref === 'dark' || (pref === 'auto' && darkQuery && darkQuery.matches);
@@ -402,7 +596,7 @@
             } catch (e) { html = null; }
         }
         if (html == null) html = `<code>${esc(tex)}</code>`;
-        html = `<span class="gs-tex${display ? ' gs-tex-d' : ''}" data-tex="${esc(tex)}" title="Click to copy LaTeX">${html}</span>`;
+        html = `<span class="gs-tex${display ? ' gs-tex-d' : ''}" data-tex="${esc(tex)}" title="${esc(T.texTitle)}">${html}</span>`;
         if (mathCache.size > 800) mathCache.clear();
         mathCache.set(key, html);
         return html;
@@ -411,22 +605,42 @@
     const RUN_LANGS = /^(ggb|geogebra)$/i;
     function codeBlock(lang, code, open) {
         const run = RUN_LANGS.test(lang);
-        const label = run ? 'GeoGebra' : (lang || 'Code');
-        const btns = open ? '' : (run ? '<button class="gs-code-btn" data-gs-run>Run in GeoGebra</button>' : '') + '<button class="gs-code-btn" data-gs-copy>Copy</button>';
+        const label = run ? 'GeoGebra' : (lang || T.code);
+        const btns = open ? '' : (run ? `<button class="gs-code-btn" data-gs-run>${esc(T.runGgb)}</button>` : '') + `<button class="gs-code-btn" data-gs-copy>${esc(T.copy)}</button>`;
         return `<div class="gs-code${run ? ' gs-code-ggb' : ''}"><div class="gs-code-head"><span>${esc(label)}</span><span class="gs-code-btns">${btns}</span></div><pre><code>${esc(code)}</code></pre></div>`;
+    }
+    // Links are matched on escaped text with a strict character set (no quotes, brackets, spaces,
+    // placeholders or entities other than &amp;), checked again as a real https URL, and parked
+    // behind \u0001n\u0001 placeholders so no later rule can run over the generated tags.
+    const URL_CH = "(?:[A-Za-z0-9\\-._~:/?#\\[\\]@!$+,;=%*]|&amp;)";
+    const RE_MDLINK = new RegExp('\\[([^\\]\\u0000\\u0001]+)\\]\\((https://' + URL_CH + '+)\\)', 'g');
+    const RE_AUTOLINK = new RegExp('(^|[\\s(]|<br>)(https://' + URL_CH + '+)', 'g');
+    function safeUrl(escaped) {
+        const raw = escaped.replace(/&amp;/g, '&');
+        if (!/^https:\/\/[A-Za-z0-9.-]+(:\d+)?([/?#][A-Za-z0-9\-._~:/?#[\]@!$&+,;=%*]*)?$/.test(raw)) return '';
+        try { const u = new URL(raw); return u.protocol === 'https:' ? u.href : ''; } catch (e) { return ''; }
     }
     function inline(s) {
         // s is already HTML-escaped; \u0000n\u0000 placeholders hold code and math.
+        const links = [];
+        const park = (url, text) => `\u0001${links.push(`<a href="${esc(url)}" data-ext="1" rel="noopener noreferrer">${text}</a>`) - 1}\u0001`;
+        s = s.replace(/\u0001/g, '')
+            .replace(RE_MDLINK, (m, text, url) => { const u = safeUrl(url); return u ? park(u, text) : m; })
+            .replace(RE_AUTOLINK, (m, pre, url) => {
+                const tail = /[.,;:!?*]+$/.exec(url);
+                const body = tail ? url.slice(0, -tail[0].length) : url;
+                const u = safeUrl(body);
+                return u ? pre + park(u, body) + (tail ? tail[0] : '') : m;
+            });
         return s
-            .replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, '<a href="$2" data-ext="1">$1</a>')
-            .replace(/(^|[\s(])(https:\/\/[^\s<)]+[^\s<).,;:!?'"])/g, '$1<a href="$2" data-ext="1">$2</a>')
             .replace(/\*\*\*([^*]+)\*\*\*/g, '<strong><em>$1</em></strong>')
             .replace(/\*\*([^*]+?)\*\*/g, '<strong>$1</strong>')
             .replace(/(^|[^\w])__([^_]+?)__(?!\w)/g, '$1<strong>$2</strong>')
             .replace(/(^|[^*\w])\*([^*\s](?:[^*]*[^*\s])?)\*(?!\*)/g, '$1<em>$2</em>')
             .replace(/(^|[^\w])_([^_\s](?:[^_]*[^_\s])?)_(?!\w)/g, '$1<em>$2</em>')
             .replace(/~~([^~]+)~~/g, '<del>$1</del>')
-            .replace(/==([^=\s][^=]*?)==/g, '<mark>$1</mark>');
+            .replace(/==([^=\s][^=]*?)==/g, '<mark>$1</mark>')
+            .replace(/\u0001(\d+)\u0001/g, (_, k) => links[+k] || '');
     }
     function splitRow(line) {
         let t = line.trim();
@@ -541,108 +755,209 @@
         for (let n = 0; n < 3 && /\u0000\d+\u0000/.test(html); n++) html = html.replace(/\u0000(\d+)\u0000/g, (_, k) => store[+k]);
         return html;
     }
+    // Inline Markdown (math, bold, code) for one-line texts such as plan items.
+    const inlineMd = (s) => markdown(String(s)).replace(/^<p>([\s\S]*)<\/p>$/, '$1');
+    const plainOf = (s) => String(s).replace(/\$+|\*\*|`/g, '');
+    // GeoGebra labels as people read them: R_{1} becomes R₁.
+    const prettyName = (n) => String(n).replace(/_\{?(\d+)\}?/g, (_, d) => d.replace(/\d/g, (c) => '₀₁₂₃₄₅₆₇₈₉'[c])).replace(/_\{([^}]*)\}/g, '$1');
 
-    // ---------- UI: launcher, panel, quick bar, settings ----------
+    // ---------- UI: panel, command palette, settings ----------
     let ui = {};
+    // Which kind a built-in tool is, until the main process sends `kind` itself.
+    const KIND = {
+        get_construction: 'read', inspect_object: 'read', get_xml: 'read', list_api: 'read', cas: 'compute', look: 'look',
+        run_commands: 'edit', style_object: 'edit', delete_objects: 'edit', set_view: 'edit', ggb_api: 'edit', set_xml: 'edit',
+    };
+    const KIND_ICON = { read: ICON.read, edit: ICON.draw, compute: ICON.compute, look: ICON.look, plan: ICON.plan, ask: ICON.askq, tool: ICON.tool };
+    const EX_ICON = { draw: ICON.draw, explain: ICON.explain, build: ICON.shape, check: ICON.check, solve: ICON.compute, hard: ICON.plan };
+    const iconBtn = (icon, title, label, onclick) => h('button', { class: 'gs-icon-btn', title, 'aria-label': label, html: icon, onclick });
+    // Keys typed in our own UI never reach GeoGebra's shortcuts.
+    const keepKeys = (el) => ['keydown', 'keyup', 'keypress'].forEach((t) => el.addEventListener(t, (e) => e.stopPropagation()));
+
+    function buildEmpty() {
+        ui.setupSub = h('span', {}, T.setupSub);
+        ui.setup = h('div', { class: 'gs-setup', hidden: true },
+            h('div', { class: 'gs-setup-text' }, h('strong', {}, T.setupTitle), ui.setupSub),
+            h('button', { class: 'gs-btn primary', onclick: () => openSettings() }, T.setupBtn));
+        return h('div', { class: 'gs-empty' },
+            h('div', { class: 'gs-hero' }, h('h2', {}, T.greet), h('p', {}, T.greetSub)),
+            ui.setup,
+            h('div', { class: 'gs-label' }, T.examples),
+            h('div', { class: 'gs-examples' }, T.ex.map(([kind, tag, text]) => h('button', { class: 'gs-ex', onclick: () => ask(text, null) },
+                h('span', { class: 'gs-ex-ic', html: EX_ICON[kind] || ICON.spark }),
+                h('span', { class: 'gs-ex-body' }, h('span', { class: 'gs-ex-tag' }, tag), h('span', { class: 'gs-ex-text' }, text)),
+                h('span', { class: 'gs-ex-go', html: ICON.chevron })))),
+            h('div', { class: 'gs-tips' },
+                h('div', { class: 'gs-tip' }, h('span', { class: 'gs-tip-ic', html: ICON.mouse }), h('span', {}, T.tipRight)),
+                h('div', { class: 'gs-tip' }, h('span', { class: 'gs-tip-ic', html: ICON.key }), h('span', {}, h('kbd', { class: 'gs-kbd' }, `${MOD}K`), ' ', T.tipQuick))),
+            h('button', { class: 'gs-more', onclick: () => toggleCaps(true) }, h('span', {}, T.whatCan), h('span', { class: 'gs-more-go', html: ICON.chevron })));
+    }
+    // First run: nothing is connected yet, so say what to do before anything else.
+    function renderSetup() {
+        if (!ui.setup || !settings) return;
+        ui.setup.hidden = !!settings.hasKey;
+        ui.setupSub.textContent = settings.providers && settings.providers.chatgpt ? T.setupSub : T.setupSubKeys;
+    }
+
     function buildUI() {
+        ui = {};
         ui.modelChip = h('button', { class: 'gs-chip gs-model', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: () => toggleModelPop() });
+        ui.editsChip = h('button', { class: 'gs-chip gs-edits', onclick: () => toggleEdits() });
         ui.thread = h('div', { class: 'gs-thread' });
-        setTimeout(wireThread, 0);
-        const sugIcons = [ICON.draw, ICON.explain, ICON.analyse, ICON.check];
-        ui.empty = h('div', { class: 'gs-empty' },
-            h('h2', {}, T.greet),
-            h('p', {}, T.greetSub),
-            h('div', { class: 'gs-suggest' }, T.sug.map((t, i) => h('button', { class: 'gs-suggestion', html: sugIcons[i] + `<span>${esc(t)}</span>`, onclick: () => ask(t, null) }))));
+        wireThread(ui.thread);
+        ui.empty = buildEmpty();
         ui.thread.append(ui.empty);
+        ui.caps = h('div', { class: 'gs-caps', hidden: true });
+        ui.jump = h('button', { class: 'gs-jump', title: T.jump, 'aria-label': T.jump, html: ICON.down, onclick: () => scrollDown(true) });
 
         ui.ctxChip = h('div', { class: 'gs-context hidden' });
         ui.input = h('textarea', { class: 'gs-input', rows: 1, placeholder: T.placeholder, spellcheck: 'false', 'aria-label': T.placeholder });
         ui.input.addEventListener('input', () => { autosize(); syncSend(); });
         ui.input.addEventListener('keydown', (e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
-            e.stopPropagation();
         });
-        ['keyup', 'keypress'].forEach((t) => ui.input.addEventListener(t, (e) => e.stopPropagation()));
-        ui.sendBtn = h('button', { class: 'gs-send idle', title: 'Send (Enter)', 'aria-label': 'Send', html: ICON.send, onclick: () => (currentRun ? host.stop() : submit()) });
+        ui.sendBtn = h('button', { class: 'gs-send idle', html: ICON.send, onclick: () => (sendMode() === 'stop' ? host.stop() : submit()) });
 
-        ui.panel = h('aside', { class: 'gs-panel', 'aria-label': 'AI assistant' },
+        // Drag the left edge to make the panel narrower or wider.
+        ui.resizer = h('div', { class: 'gs-resizer', role: 'separator', 'aria-orientation': 'vertical', 'aria-label': T.resize, title: T.resize, tabindex: '0' });
+        ui.resizer.addEventListener('pointerdown', (e) => {
+            if (e.button !== 0) return;
+            e.preventDefault();
+            ui.resizer.setPointerCapture(e.pointerId);
+            ui.panel.classList.add('resizing');
+            let raf = 0;
+            const move = (ev) => { setPanelW(window.innerWidth - ev.clientX); if (!raf) raf = requestAnimationFrame(() => { raf = 0; relayout(); }); };
+            const up = () => {
+                ['pointermove', 'pointerup', 'pointercancel'].forEach((t, i) => ui.resizer.removeEventListener(t, i ? up : move));
+                ui.panel.classList.remove('resizing');
+                setPanelW(panelW, true);
+                relayout();
+            };
+            ui.resizer.addEventListener('pointermove', move);
+            ui.resizer.addEventListener('pointerup', up);
+            ui.resizer.addEventListener('pointercancel', up);
+        });
+        ui.resizer.addEventListener('dblclick', () => { setPanelW(PANEL_DEFAULT, true); relayout(); });
+        ui.resizer.addEventListener('keydown', (e) => {
+            if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+            e.preventDefault();
+            setPanelW(panelW + (e.key === 'ArrowLeft' ? 16 : -16), true);
+            relayout();
+        });
+
+        ui.helpBtn = iconBtn(ICON.explain, T.help, T.help, () => toggleCaps());
+        ui.helpBtn.setAttribute('aria-pressed', 'false');
+        ui.panel = h('aside', { class: 'gs-panel', 'aria-label': T.panelLabel },
+            ui.resizer,
             h('header', { class: 'gs-head' },
-                h('span', { class: 'gs-title' }, h('span', { class: 'gs-mark', html: ICON.spark }), 'AI'),
-                ui.modelChip,
+                h('span', { class: 'gs-title' }, h('span', { class: 'gs-mark', html: ICON.spark }), 'GeoSmart'),
                 h('div', { class: 'gs-head-actions' },
-                    h('button', { class: 'gs-icon-btn', title: `${T.newChat} (${SHIFT_MOD}K)`, 'aria-label': T.newChat, html: ICON.plus, onclick: newChat }),
-                    h('button', { class: 'gs-icon-btn', title: `${T.settingsT} (${MOD},)`, 'aria-label': T.settingsT, html: ICON.gear, onclick: () => openSettings() }),
-                    h('button', { class: 'gs-icon-btn', title: `${T.close} (${MOD}J)`, 'aria-label': T.close, html: ICON.close, onclick: () => togglePanel(false) }))),
-            ui.thread,
+                    iconBtn(ICON.plus, `${T.newChat} (${SHIFT_MOD}K)`, T.newChat, newChat),
+                    ui.helpBtn,
+                    iconBtn(ICON.gear, `${T.settingsT} (${MOD},)`, T.settingsT, () => openSettings()),
+                    iconBtn(ICON.close, `${T.close} (${MOD}J)`, T.close, () => togglePanel(false)))),
+            h('div', { class: 'gs-body' }, ui.thread, ui.caps, ui.jump),
             h('footer', { class: 'gs-composer' }, ui.ctxChip, h('div', { class: 'gs-input-row' }, ui.input, ui.sendBtn),
-                h('div', { class: 'gs-composer-hint' }, h('span', {}, T.hintSend), h('button', { onclick: () => openQuick() }, `${MOD}K`))));
+                h('div', { class: 'gs-composer-bar' }, ui.modelChip, ui.editsChip,
+                    h('button', { class: 'gs-kbd-btn', title: T.quickT, 'aria-label': T.quickT, onclick: () => openQuick() }, h('kbd', { class: 'gs-kbd' }, `${MOD}K`)))));
+        ui.panel.inert = true;
+        keepKeys(ui.panel);
+        setPanelW(panelW);
 
-        // quick ask palette (Cmd/Ctrl+K)
-        ui.quickInput = h('input', { class: 'gs-quick-input', placeholder: T.quick, spellcheck: 'false', 'aria-label': T.quick });
+        // command palette (Cmd/Ctrl+K): ask, pick a suggestion or run a command
+        ui.quickInput = h('input', { class: 'gs-quick-input', type: 'text', placeholder: T.quick, spellcheck: 'false', autocomplete: 'off', 'aria-label': T.quick, role: 'combobox', 'aria-expanded': 'true', 'aria-controls': 'gs-quick-list' });
         ui.quickInput.addEventListener('keydown', (e) => {
-            e.stopPropagation();
-            const items = [...ui.quickList.querySelectorAll('.gs-quick-item')];
-            const at = items.findIndex((x) => x.classList.contains('active'));
             if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                 e.preventDefault();
-                if (!items.length) return;
-                const next = e.key === 'ArrowDown' ? (at + 1) % items.length : (at <= 0 ? items.length - 1 : at - 1);
-                items.forEach((x, k) => x.classList.toggle('active', k === next));
-            } else if (e.key === 'Enter') {
+                if (!quickRows.length) return;
+                const n = quickRows.length;
+                setQuickActive(e.key === 'ArrowDown' ? (quickAt + 1) % n : (quickAt <= 0 ? n - 1 : quickAt - 1), true);
+            } else if (e.key === 'Enter' && !e.isComposing) {
                 e.preventDefault();
-                const typed = ui.quickInput.value.trim();
-                if (at >= 0 && !typed) items[at].click();
-                else if (typed) { closeQuick(); ask(typed, pendingContext && pendingContext.target); }
-            } else if (e.key === 'Escape') closeQuick();
+                if (quickAt >= 0 && quickRows[quickAt]) quickRows[quickAt].click();
+            } else if (e.key === 'Tab') e.preventDefault();
         });
-        ui.quickInput.addEventListener('input', () => {
-            const typed = !!ui.quickInput.value.trim();
-            ui.quickList.style.display = typed ? 'none' : '';
-            ui.quickList.querySelectorAll('.gs-quick-item').forEach((x) => x.classList.remove('active'));
-        });
-        ['keyup', 'keypress'].forEach((t) => ui.quickInput.addEventListener(t, (e) => e.stopPropagation()));
+        ui.quickInput.addEventListener('input', renderQuick);
         ui.quickCtx = h('div', { class: 'gs-quick-ctx' });
-        ui.quickList = h('div', { class: 'gs-quick-list', role: 'listbox' });
+        ui.quickList = h('div', { class: 'gs-quick-list', role: 'listbox', id: 'gs-quick-list' });
         ui.quickModel = h('span', { class: 'gs-quick-model' });
         ui.quick = h('div', { class: 'gs-quick-wrap hidden', onmousedown: (e) => { if (e.target === ui.quick) closeQuick(); } },
-            h('div', { class: 'gs-quick', role: 'dialog', 'aria-label': T.ask },
+            h('div', { class: 'gs-quick', role: 'dialog', 'aria-label': T.quickT },
                 h('div', { class: 'gs-quick-top' }, h('span', { class: 'gs-mark', html: ICON.spark }), ui.quickInput, ui.quickCtx),
                 ui.quickList,
                 h('div', { class: 'gs-quick-foot' },
-                    h('span', {}, h('kbd', { class: 'gs-kbd' }, '↵'), T.qAsk),
-                    h('span', {}, h('kbd', { class: 'gs-kbd' }, '↑↓'), T.qChoose),
+                    h('span', {}, h('kbd', { class: 'gs-kbd' }, '↵'), T.qEnter),
+                    h('span', {}, h('kbd', { class: 'gs-kbd' }, '↑'), h('kbd', { class: 'gs-kbd' }, '↓'), T.qMove),
                     h('span', {}, h('kbd', { class: 'gs-kbd' }, 'Esc'), T.qClose),
                     ui.quickModel)));
+        keepKeys(ui.quick);
 
         ui.settings = h('div', { class: 'gs-sheet-wrap hidden', onmousedown: (e) => { if (e.target === ui.settings) closeSettings(); } });
+        keepKeys(ui.settings);
 
         document.body.append(ui.panel, ui.quick, ui.settings);
+        setBusy(false);
     }
-    function syncSend() { if (ui.sendBtn) ui.sendBtn.classList.toggle('idle', !currentRun && !ui.input.value.trim()); }
+
+    // What the round button does right now: send, or stop the run. While the AI
+    // waits for a typed answer, text in the composer is that answer.
+    function sendMode() {
+        if (!currentRun) return 'send';
+        return currentRun.ask && currentRun.ask.allowText && ui.input.value.trim() ? 'send' : 'stop';
+    }
+    function syncSend() {
+        if (!ui.sendBtn) return;
+        const mode = sendMode();
+        ui.sendBtn.classList.toggle('idle', !currentRun && !ui.input.value.trim());
+        ui.sendBtn.classList.toggle('stop', mode === 'stop');
+        if (ui.sendBtn._mode !== mode) {
+            ui.sendBtn._mode = mode;
+            ui.sendBtn.innerHTML = mode === 'stop' ? ICON.stop : ICON.send;
+            ui.sendBtn.setAttribute('aria-label', mode === 'stop' ? T.stop : T.send);
+            ui.sendBtn.title = mode === 'stop' ? `${T.stop} (${MOD}.)` : `${T.send} (Enter)`;
+        }
+        const answering = !!(currentRun && currentRun.ask && currentRun.ask.allowText);
+        ui.input.placeholder = answering ? T.answerPh : T.placeholder;
+    }
     function autosize() {
         ui.input.style.height = 'auto';
         ui.input.style.height = Math.min(160, ui.input.scrollHeight) + 'px';
     }
-    const EFFORT_LABEL = { none: 'Fast', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' };
     function renderModelChip() {
         if (!ui.modelChip || !settings) return;
         const label = settings.modelLabel || settings.model;
-        const eff = EFFORT_LABEL[settings.effortShown || settings.effort] || settings.effortShown || settings.effort;
+        const e = settings.effortShown || settings.effort;
+        const eff = T.effortName[e] || e;
         ui.modelChip.innerHTML = `<span>${esc(label)}</span><span class="gs-dot">·</span><span class="gs-muted">${esc(eff)}</span>${ICON.caret}`;
-        ui.modelChip.title = settings.provider === 'chatgpt' ? 'Using your ChatGPT plan' : 'Model and effort';
+        ui.modelChip.title = settings.provider === 'chatgpt' ? T.planTitle : T.modelTitle;
         if (ui.quickModel) ui.quickModel.textContent = label;
     }
+    function renderEditsChip() {
+        if (!ui.editsChip || !settings) return;
+        const on = !!settings.allowEdits;
+        ui.editsChip.innerHTML = (on ? ICON.draw : ICON.look) + `<span>${esc(on ? T.editsOn : T.editsOff)}</span>`;
+        ui.editsChip.title = on ? T.editsOnTitle : T.editsOffTitle;
+        ui.editsChip.classList.toggle('off', !on);
+        ui.editsChip.setAttribute('aria-pressed', String(on));
+    }
+    async function toggleEdits(force) {
+        if (!settings) await refreshSettings();
+        await host.setSettings({ allowEdits: typeof force === 'boolean' ? force : !settings.allowEdits });
+        await refreshSettings();
+        if (ui.caps && !ui.caps.hidden) toggleCaps(true);
+    }
+    async function setTheme(v) { await host.setSettings({ theme: v }); await refreshSettings(); }
 
     // ---------- model popover: provider, model and effort in one place ----------
     let popEl = null;
-    function closePop() { if (popEl) { popEl.remove(); popEl = null; ui.modelChip.setAttribute('aria-expanded', 'false'); } }
+    function closePop() { if (popEl) { popEl.remove(); popEl = null; if (ui.modelChip) ui.modelChip.setAttribute('aria-expanded', 'false'); } }
     async function toggleModelPop() {
         if (popEl) { closePop(); return; }
         await refreshSettings();
         const s = settings;
         const order = ['anthropic', 'chatgpt', 'openai', 'gemini'].filter((id) => s.providers[id]);
-        const NAME = { anthropic: 'Claude', chatgpt: 'ChatGPT plan', openai: 'OpenAI', gemini: 'Gemini' };
         popEl = h('div', { class: 'gs-pop', role: 'menu' });
+        keepKeys(popEl);
         const pick = async (pid, model) => {
             const switching = pid !== s.provider;
             await host.setSettings({ provider: pid, models: { [pid]: model } });
@@ -652,66 +967,193 @@
         };
         for (const pid of order) {
             const p = s.providers[pid];
-            const ready = p.needsKey ? p.hasKey : !!(p.available && p.available.ok);
-            popEl.append(h('div', { class: 'gs-pop-label' }, NAME[pid] || p.name, ready ? null : h('em', {}, p.needsKey ? T.addKey : T.signInT)));
+            const ok = p.needsKey ? p.hasKey : !!(p.available && p.available.ok);
+            popEl.append(h('div', { class: 'gs-pop-label' }, T.provPop[pid] || p.name, ok ? null : h('em', {}, p.needsKey ? T.addKey : T.signInT)));
             for (const [mid, label] of Object.entries(p.models)) {
                 const on = pid === s.provider && s.models[pid] === mid;
-                popEl.append(h('button', { class: 'gs-pop-item' + (on ? ' on' : '') + (ready ? '' : ' locked'), role: 'menuitemradio', 'aria-checked': String(on),
+                popEl.append(h('button', { class: 'gs-pop-item' + (on ? ' on' : '') + (ok ? '' : ' locked'), role: 'menuitemradio', 'aria-checked': String(on),
                     html: `<span>${esc(label)}</span>${ICON.check.replace('<svg ', '<svg class="gs-check" ')}`,
-                    onclick: async () => { if (!ready) { await host.setSettings({ provider: pid, models: { [pid]: mid } }); if (pid !== s.provider && turns.length) await newChat(); closePop(); openSettings(); return; } pick(pid, mid); } }));
+                    onclick: async () => { if (!ok) { await host.setSettings({ provider: pid, models: { [pid]: mid } }); if (pid !== s.provider && turns.length) await newChat(); closePop(); openSettings(); return; } pick(pid, mid); } }));
             }
         }
         popEl.append(h('hr'), h('div', { class: 'gs-pop-label' }, T.effort));
+        const levels = ['low', 'medium', 'high', 'xhigh', 'max'];
         const effSeg = h('div', { class: 'gs-seg' });
-        for (const [v, l] of [['low', 'Low'], ['medium', 'Med'], ['high', 'High'], ['xhigh', 'Extra'], ['max', 'Max']]) {
-            effSeg.append(h('button', { class: 'gs-seg-btn' + (s.effort === v ? ' on' : ''), onclick: async () => { await host.setSettings({ effort: v }); await refreshSettings(); effSeg.querySelectorAll('.gs-seg-btn').forEach((b) => b.classList.toggle('on', b === effSeg.children[['low', 'medium', 'high', 'xhigh', 'max'].indexOf(v)])); } }, h('span', { class: 'gs-seg-label' }, l)));
+        for (const v of levels) {
+            effSeg.append(h('button', { class: 'gs-seg-btn' + (s.effort === v ? ' on' : ''), onclick: async () => {
+                await host.setSettings({ effort: v });
+                await refreshSettings();
+                [...effSeg.children].forEach((b, i) => b.classList.toggle('on', levels[i] === v));
+            } }, h('span', { class: 'gs-seg-label' }, T.effortSeg[v])));
         }
-        popEl.append(effSeg, h('hr'), h('button', { class: 'gs-pop-item', html: ICON.gear.replace('<svg ', '<svg style="width:16px;height:16px;opacity:.65" ') + `<span>${esc(T.allSettings)}</span>`, onclick: () => { closePop(); openSettings(); } }));
+        popEl.append(effSeg, h('hr'), h('button', { class: 'gs-pop-item', html: ICON.gear.replace('<svg ', '<svg class="gs-pop-ic" ') + `<span>${esc(T.allSettings)}</span>`, onclick: () => { closePop(); openSettings(); } }));
         document.body.append(popEl);
+        // The chip sits at the bottom of the panel, so the menu opens upwards when it has to.
         const r = ui.modelChip.getBoundingClientRect();
-        popEl.style.left = Math.max(8, Math.min(r.left, innerWidth - popEl.offsetWidth - 8)) + 'px';
-        popEl.style.top = (r.bottom + 6) + 'px';
+        const ph = popEl.offsetHeight;
+        popEl.style.left = clamp(r.left, 8, innerWidth - popEl.offsetWidth - 8) + 'px';
+        const below = r.bottom + 6 + ph <= innerHeight - 8;
+        popEl.style.top = (below ? r.bottom + 6 : Math.max(8, r.top - 6 - ph)) + 'px';
+        popEl.classList.toggle('up', !below);
         ui.modelChip.setAttribute('aria-expanded', 'true');
         const first = popEl.querySelector('.gs-pop-item.on') || popEl.querySelector('.gs-pop-item');
         if (first) first.focus({ preventScroll: true });
     }
-    document.addEventListener('mousedown', (e) => { if (popEl && !popEl.contains(e.target) && !ui.modelChip.contains(e.target)) closePop(); }, true);
+    document.addEventListener('mousedown', (e) => { if (popEl && !popEl.contains(e.target) && !(ui.modelChip && ui.modelChip.contains(e.target))) closePop(); }, true);
     document.addEventListener('keydown', (e) => { if (popEl && e.key === 'Escape') { e.stopPropagation(); closePop(); ui.modelChip.focus(); } }, true);
 
-    // Dock the panel beside GeoGebra instead of covering the drawing.
+    // ---------- docking: the panel sits beside GeoGebra instead of covering the drawing ----------
+    function setPanelW(w, save) {
+        panelW = Math.round(clamp(w, PANEL_MIN, Math.max(PANEL_MIN, Math.min(PANEL_MAX, window.innerWidth - GGB_MIN))));
+        if (ui.panel) ui.panel.style.setProperty('--gs-panel-w', panelW + 'px');
+        if (ui.resizer) ui.resizer.setAttribute('aria-valuenow', String(panelW));
+        if (save) { try { localStorage.setItem('gs.panelW', String(panelW)); } catch (e) { /* ignore */ } }
+    }
     function relayout() {
         const g = api();
-        const w = window.innerWidth - (panelOpen ? PANEL_W : 0);
+        const w = window.innerWidth - (panelOpen ? panelW : 0);
         document.body.classList.toggle('gs-docked', panelOpen);
-        if (g && g.setSize) { try { g.setSize(Math.max(480, w), window.innerHeight); } catch (e) { /* ignore */ } }
+        if (g && g.setSize) { try { g.setSize(Math.max(GGB_MIN, w), window.innerHeight); } catch (e) { /* ignore */ } }
     }
     function togglePanel(force) {
+        const was = panelOpen;
         panelOpen = typeof force === 'boolean' ? force : !panelOpen;
         ui.panel.classList.toggle('open', panelOpen);
-        relayout();
-        if (panelOpen) setTimeout(() => ui.input.focus(), 180);
+        ui.panel.inert = !panelOpen;
+        if (was !== panelOpen) relayout();
+        if (panelOpen && !was) setTimeout(() => ui.input.focus({ preventScroll: true }), 180);
+        if (!panelOpen) { closePop(); closeCtx(); }
     }
-    window.addEventListener('resize', () => { if (panelOpen) setTimeout(relayout, 30); });
+    window.addEventListener('resize', () => { setPanelW(panelW); if (panelOpen) setTimeout(relayout, 30); });
 
+    // ---------- "What can it do?" ----------
+    async function toggleCaps(force) {
+        const open = typeof force === 'boolean' ? force : ui.caps.hidden;
+        if (!open) {
+            if (ui.caps.hidden) return;
+            ui.caps.hidden = true;
+            ui.helpBtn.setAttribute('aria-pressed', 'false');
+            ui.helpBtn.classList.remove('on');
+            return;
+        }
+        togglePanel(true);
+        let caps = null;
+        if (typeof host.capabilities === 'function') { try { caps = await host.capabilities(); } catch (e) { caps = null; } }
+        if (!settings) await refreshSettings();
+        showCaps(caps);
+    }
+    function showCaps(caps) {
+        const groups = new Map(); // kind -> labels
+        const list = caps && Array.isArray(caps.tools) ? caps.tools : null;
+        if (list) {
+            for (const t of list) {
+                if (!t) continue;
+                const k = KIND_ICON[t.kind] ? t.kind : 'tool';
+                const label = String(t.label || t.name || '').trim();
+                if (!groups.has(k)) groups.set(k, []);
+                if (label && !groups.get(k).includes(label)) groups.get(k).push(label);
+            }
+        } else for (const [k, labels] of Object.entries(T.capBuiltin)) groups.set(k, labels.slice());
+        const editsOff = !!(settings && !settings.allowEdits);
+        if (editsOff && !groups.has('edit')) groups.set('edit', []);
+        const order = ['read', 'look', 'compute', 'edit', 'plan', 'ask', 'tool'].filter((k) => groups.has(k));
+        const version = (caps && caps.version) || (settings && settings.version) || '';
+        const way = (label, keys) => h('div', { class: 'gs-way' }, h('span', {}, label), h('kbd', { class: 'gs-kbd' }, keys));
+        ui.caps.replaceChildren(
+            h('div', { class: 'gs-caps-head' }, h('button', { class: 'gs-back', onclick: () => toggleCaps(false) }, h('span', { html: ICON.back }), T.back)),
+            h('h2', {}, T.capTitle),
+            h('p', { class: 'gs-caps-intro' }, T.capIntro),
+            h('div', { class: 'gs-cap-list' }, order.map((k) => {
+                const off = k === 'edit' && editsOff;
+                const [name, desc] = T.capKinds[k] || T.capKinds.tool;
+                return h('div', { class: 'gs-cap' + (off ? ' off' : '') },
+                    h('span', { class: 'gs-cap-ic', html: KIND_ICON[k] }),
+                    h('div', { class: 'gs-cap-body' },
+                        h('div', { class: 'gs-cap-name' }, name, off ? h('span', { class: 'gs-badge' }, T.capOff) : null,
+                            off ? h('button', { class: 'gs-link', onclick: () => toggleEdits(true) }, T.capTurnOn) : null),
+                        h('div', { class: 'gs-cap-desc' }, desc),
+                        groups.get(k).length ? h('div', { class: 'gs-cap-tools' }, groups.get(k).map((l) => h('span', { class: 'gs-tag' }, l))) : null));
+            })),
+            h('div', { class: 'gs-caps-note' }, h('span', { class: 'gs-tip-ic', html: ICON.undo }), h('span', {}, T.capUndo)),
+            h('div', { class: 'gs-label' }, T.capWays),
+            h('div', { class: 'gs-ways' },
+                way(T.wAsk, `${MOD}K`), way(T.wPanel, `${MOD}J`), way(T.wNew, `${SHIFT_MOD}K`), way(T.wSettings, `${MOD},`), way(T.wStop, `${MOD}.`), way(T.wRight, T.wRightKey)),
+            version ? h('p', { class: 'gs-caps-about' }, T.capAbout(version)) : null);
+        ui.caps.hidden = false;
+        ui.caps.scrollTop = 0;
+        ui.helpBtn.setAttribute('aria-pressed', 'true');
+        ui.helpBtn.classList.add('on');
+    }
+
+    // ---------- command palette ----------
+    let quickRows = [], quickAt = -1;
+    function setQuickActive(i, scroll) {
+        quickAt = i;
+        quickRows.forEach((x, k) => { x.classList.toggle('active', k === i); x.setAttribute('aria-selected', String(k === i)); });
+        if (scroll && quickRows[i]) quickRows[i].scrollIntoView({ block: 'nearest' });
+    }
+    // Asking while the AI is busy would be dropped, so keep the text in the composer instead.
+    function askOrKeep(text, target) {
+        if (!currentRun) { ask(text, target); return; }
+        togglePanel(true);
+        ui.input.value = text;
+        autosize();
+        syncSend();
+        ui.input.focus();
+    }
+    function renderQuick() {
+        const q = ui.quickInput.value.trim();
+        const ql = q.toLowerCase();
+        const t = pendingContext && pendingContext.target;
+        const o = t && t.object;
+        const go = (prompt) => () => ask(prompt, t || null);
+        // Suggestions that fit what was right-clicked.
+        const sug = currentRun ? [] : o
+            ? [[ICON.explain, T.qExplain(o), go(T.pExplain(o))], [ICON.analyse, T.qAnalyse(o), go(T.pAnalyse(o))], [ICON.draw, T.qWork(o), go(T.pWork(o))]]
+            : [[ICON.explain, T.qExplainAll, go(T.pExplainAll)], [ICON.check, T.qCheck, go(T.pCheck)], [ICON.draw, T.ex[0][2], go(T.ex[0][2])], [ICON.compute, T.ex[4][2], go(T.ex[4][2])]];
+        const edits = !!(settings && settings.allowEdits);
+        const cmds = [];
+        if (currentRun) cmds.push([ICON.stop, T.wStop, () => host.stop(), `${MOD}.`]);
+        cmds.push([ICON.plus, T.newChat, () => { togglePanel(true); newChat(); }, `${SHIFT_MOD}K`],
+            [ICON.panel, T.cPanel, () => togglePanel(), `${MOD}J`],
+            [ICON.explain, T.whatCan, () => toggleCaps(true)],
+            [edits ? ICON.look : ICON.draw, edits ? T.cReadOnly : T.cAllow, () => toggleEdits()],
+            [ICON.theme, isDark() ? T.cLight : T.cDark, () => setTheme(isDark() ? 'light' : 'dark')],
+            [ICON.gear, T.settingsT, () => openSettings(), `${MOD},`]);
+        if (turns.length) cmds.push([ICON.copy, T.cCopyChat, () => copyText(transcript())]);
+        const match = (row) => !ql || row[1].toLowerCase().includes(ql);
+        ui.quickList.replaceChildren();
+        const add = (title, rows, tag) => {
+            if (!rows.length) return;
+            if (title) ui.quickList.append(h('div', { class: 'gs-quick-head' }, title));
+            for (const [ic, label, run, keys] of rows) {
+                const b = h('button', { class: 'gs-quick-item', role: 'option', tabindex: '-1', onclick: () => { closeQuick(); run(); } },
+                    h('span', { class: 'gs-quick-ic', html: ic }), h('span', { class: 'gs-quick-label' }, label),
+                    tag ? h('span', { class: 'gs-quick-tag' }, tag) : null, keys ? h('kbd', { class: 'gs-kbd' }, keys) : null, h('span', { class: 'gs-quick-enter', html: ICON.enter }));
+                b.addEventListener('mousemove', () => { const k = quickRows.indexOf(b); if (k !== quickAt) setQuickActive(k); });
+                ui.quickList.append(b);
+            }
+        };
+        // One typed word that starts a command's word ("new", "sett") means that
+        // command; anything longer is a question for the AI.
+        const starts = (row) => !/\s/.test(ql) && ql.length > 1 && row[1].toLowerCase().split(/\s+/).some((w) => w.startsWith(ql));
+        const direct = q ? cmds.filter(starts) : [];
+        add(direct.length ? T.qCommands : null, direct);
+        if (q) add(null, [[ICON.spark, q, () => askOrKeep(q, t || null)]], T.qAskTag);
+        add(T.qSuggest, sug.filter(match));
+        add(direct.length ? null : T.qCommands, cmds.filter((row) => match(row) && !direct.includes(row)));
+        quickRows = [...ui.quickList.querySelectorAll('.gs-quick-item')];
+        // Nothing is chosen until you type or press an arrow, so a stray Enter never starts a run.
+        setQuickActive(q ? 0 : -1);
+    }
     function openQuick(target) {
         if (target !== undefined) pendingContext = target ? { target, label: target.label } : null;
-        const t = pendingContext && pendingContext.target;
         ui.quickCtx.textContent = pendingContext && pendingContext.label ? T.about + pendingContext.label : '';
-        // Suggestions that fit what was right-clicked.
-        const o = t && t.object;
-        const rows = o
-            ? [[ICON.explain, T.qExplain(o), T.pExplain(o)], [ICON.analyse, T.qAnalyse(o), T.pAnalyse(o)], [ICON.draw, T.qWork(o), T.pWork(o)]]
-            : [[ICON.explain, T.qExplainAll, T.pExplainAll], [ICON.check, T.qCheck, T.pCheck], [ICON.draw, T.sug[0], T.sug[0]]];
-        ui.quickList.innerHTML = '';
-        ui.quickList.style.display = '';
-        for (const [ic, label, prompt] of rows) {
-            ui.quickList.append(h('button', { class: 'gs-quick-item', role: 'option', html: ic + `<span>${esc(label)}</span>` + ICON.enter,
-                onmouseenter: (e) => ui.quickList.querySelectorAll('.gs-quick-item').forEach((x) => x.classList.toggle('active', x === e.currentTarget)),
-                onclick: () => { closeQuick(); ask(prompt, t || null); } }));
-        }
         renderModelChip();
-        ui.quick.classList.remove('hidden');
         ui.quickInput.value = '';
+        renderQuick();
+        ui.quick.classList.remove('hidden');
+        ui.quickList.scrollTop = 0;
         setTimeout(() => ui.quickInput.focus(), 20);
     }
     function closeQuick() { ui.quick.classList.add('hidden'); }
@@ -720,14 +1162,23 @@
         pendingContext = target ? { target, label: target.label } : null;
         ui.ctxChip.innerHTML = '';
         if (target && target.label) {
-            ui.ctxChip.append(h('span', {}, T.about + target.label), h('button', { class: 'gs-ctx-x', title: 'Remove', html: ICON.close, onclick: () => setContextChip(null) }));
+            ui.ctxChip.append(h('span', {}, T.about + target.label), h('button', { class: 'gs-ctx-x', title: T.remove, 'aria-label': T.remove, html: ICON.close, onclick: () => setContextChip(null) }));
             ui.ctxChip.classList.remove('hidden');
         } else ui.ctxChip.classList.add('hidden');
     }
 
     function submit() {
         const text = ui.input.value.trim();
-        if (!text || currentRun) return;
+        if (!text) return;
+        if (currentRun) {
+            // The AI asked something and takes a typed answer: this is it.
+            const a = currentRun.ask;
+            if (!a || !a.allowText) return;
+            ui.input.value = '';
+            autosize();
+            a.answer(text);
+            return;
+        }
         ui.input.value = '';
         autosize();
         ask(text, pendingContext && pendingContext.target);
@@ -735,57 +1186,165 @@
 
     async function newChat() {
         await host.newChat();
+        if (currentRun) clearInterval(currentRun.timer);
         currentRun = null;
         turns.length = 0;
-        ui.thread.innerHTML = '';
-        ui.thread.append(ui.empty);
+        ui.thread.replaceChildren(ui.empty);
+        stick = true;
+        toggleCaps(false);
         setBusy(false);
         setContextChip(null);
+        ui.jump.classList.remove('show');
     }
 
     function setBusy(b) {
         ui.panel.classList.toggle('busy', b);
-        ui.sendBtn.innerHTML = b ? ICON.stop : ICON.send;
-        ui.sendBtn.setAttribute('aria-label', b ? 'Stop' : 'Send');
-        ui.sendBtn.title = b ? `Stop (${MOD}.)` : 'Send (Enter)';
+        syncSend();
     }
 
     // ---------- conversation rendering ----------
+    // The thread follows new content until the user scrolls up, and follows
+    // again once they are back at the bottom.
+    let stick = true, lastTop = 0, followUp = 0;
     function scrollDown(force) {
         const t = ui.thread;
-        if (force || t.scrollHeight - t.scrollTop - t.clientHeight < 140) t.scrollTop = t.scrollHeight;
+        if (force) stick = true;
+        if (!stick) return;
+        t.scrollTop = t.scrollHeight;
+        lastTop = t.scrollTop;
+        // Cards and math can still grow in the next frame; follow them once more.
+        if (!followUp) followUp = requestAnimationFrame(() => {
+            followUp = 0;
+            if (!stick) return;
+            t.scrollTop = t.scrollHeight;
+            lastTop = t.scrollTop;
+        });
+    }
+    // One question and the reply being written under it.
+    function beginTurn(text, target) {
+        if (ui.empty.isConnected) ui.empty.remove();
+        toggleCaps(false);
+        const userEl = h('div', { class: 'gs-msg gs-user' }, target && target.label ? h('div', { class: 'gs-about' }, T.about + target.label) : null, h('div', { class: 'gs-bubble' }, text));
+        const bot = h('div', { class: 'gs-msg gs-bot' });
+        const statusText = h('span', { class: 'gs-status-text' }, T.thinking);
+        const statusMeta = h('span', { class: 'gs-status-meta' });
+        const status = h('div', { class: 'gs-status', role: 'status' }, h('span', { class: 'gs-pulse', html: '<i></i><i></i><i></i>' }), statusText, statusMeta);
+        bot.append(status);
+        const turn = { text, target, userEl, bot, runId: null, raw: '' };
+        userEl._gsTurn = bot._gsTurn = turn;
+        ui.thread.append(userEl, bot);
+        turns.push(turn);
+        let before = null;
+        try { if (ready()) before = new Set(api().getAllObjectNames()); } catch (e) { /* ignore */ }
+        const r = currentRun = {
+            runId: null, turn, bot, status, statusText, statusMeta, phase: 'thinking', t0: Date.now(), timer: 0, queued: [],
+            textEl: null, textBuf: '', allText: '', thinkEl: null, thinkBuf: '',
+            tools: new Map(), running: [], cards: [], stepCount: 0, progress: null,
+            plan: null, asks: new Map(), ask: null, results: new Map(), lastResult: null, before,
+        };
+        r.timer = setInterval(() => { if (currentRun === r) updateStatus(r); else clearInterval(r.timer); }, 1000);
+        scrollDown(true);
+        setContextChip(null);
+        setBusy(true);
+        return r;
+    }
+    function attachRun(r, runId) {
+        r.turn.runId = runId;
+        if (currentRun !== r) return;
+        r.runId = runId;
+        const queued = r.queued;
+        r.queued = [];
+        for (const ev of queued) onEvent(ev);
     }
     async function ask(text, target) {
         if (!ready()) return;
         if (currentRun) return;
         if (!settings) await refreshSettings();
         togglePanel(true);
-        if (ui.empty.isConnected) ui.empty.remove();
         const context = buildContext(target);
-        const userEl = h('div', { class: 'gs-msg gs-user' }, target && target.label ? h('div', { class: 'gs-about' }, T.about + target.label) : null, h('div', { class: 'gs-bubble' }, text));
-        const turn = { text, target, userEl, bot: null, runId: null, raw: '' };
-        ui.thread.append(userEl);
-        const bot = h('div', { class: 'gs-msg gs-bot' });
-        const status = h('div', { class: 'gs-status' }, h('span', { class: 'gs-pulse', html: '<i></i><i></i><i></i>' }), h('span', {}, T.thinking));
-        bot.append(status);
-        ui.thread.append(bot);
-        turn.bot = bot;
-        userEl._gsTurn = bot._gsTurn = turn;
-        turns.push(turn);
-        scrollDown(true);
-        setContextChip(null);
-        setBusy(true);
-        currentRun = { runId: null, turn, bot, status, textEl: null, textBuf: '', allText: '', thinkEl: null, thinkBuf: '', tools: new Map(), cards: [], queued: [], t0: Date.now() };
-        syncSend();
-        const runId = await host.ask(text, context);
-        turn.runId = runId;
-        if (currentRun) {
-            currentRun.runId = runId;
-            for (const ev of currentRun.queued) onEvent(ev);
-            currentRun.queued = [];
-        }
+        const r = beginTurn(text, target);
+        attachRun(r, await host.ask(text, context));
     }
 
+    // The line under a reply while it is being written: what the AI is doing
+    // now, which step it is on and how long it has taken.
+    function updateStatus(r) {
+        let text;
+        if (r.ask) text = T.waiting;
+        else if (r.running.length) text = T.working; // the running step right above says what
+        else if (r.plan && r.plan.active) text = r.plan.active;
+        else text = r.phase === 'working' ? T.working : T.thinking;
+        if (r.statusText.textContent !== text) r.statusText.textContent = text;
+        r.status.classList.toggle('waiting', !!r.ask);
+        const p = r.progress;
+        const n = p ? p.step : r.stepCount;
+        const parts = [];
+        if (n > 0) parts.push(p && p.max > 0 && p.step / p.max >= 0.5 ? T.stepOf(p.step, p.max) : T.step(n));
+        const secs = Math.round((Date.now() - r.t0) / 1000);
+        if (secs >= 3) parts.push(T.secs(secs));
+        const meta = parts.join(' · ');
+        if (r.statusMeta.textContent !== meta) r.statusMeta.textContent = meta;
+    }
+
+    // ---------- streaming text ----------
+    // Re-rendering a whole reply on every frame gets slow once it is long, and
+    // it resets selection and hover. So finished blocks are rendered once and
+    // only the unfinished tail is redrawn. stableCut() finds how far the text
+    // is safe to freeze: a paragraph break that is not inside code, display
+    // math or a list that may still continue.
+    function stableCut(buf, from) {
+        let cut = from, fences = 0, dollars = 0, brackets = 0, envs = 0;
+        const re = /\n[ \t]*\n+/g;
+        re.lastIndex = from;
+        let last = from, m;
+        while ((m = re.exec(buf))) {
+            const seg = buf.slice(last, m.index);
+            for (const line of seg.split('\n')) if (/^\s*(`{3,}|~{3,})/.test(line)) fences++;
+            dollars += (seg.match(/\$\$/g) || []).length;
+            brackets += (seg.match(/\\\[/g) || []).length - (seg.match(/\\\]/g) || []).length;
+            envs += (seg.match(/\\begin\{/g) || []).length - (seg.match(/\\end\{/g) || []).length;
+            last = m.index;
+            const end = m.index + m[0].length;
+            if (end >= buf.length) break;
+            const next = buf.slice(end, end + 12);
+            if (fences % 2 || dollars % 2 || brackets || envs) continue;
+            if (/^(\s|[-*+•]\s|\d+[.)]\s|&gt;|>)/.test(next)) continue;
+            cut = end;
+        }
+        return cut;
+    }
+    function renderText(r, final) {
+        const el = r.textEl;
+        if (!el) return;
+        const buf = r.textBuf;
+        if (final) {
+            el.innerHTML = markdown(buf);
+            el._tail = null;
+            return;
+        }
+        if (!el._tail) {
+            el.replaceChildren();
+            el._tail = h('div', { class: 'gs-tail' });
+            el.append(el._tail);
+            el._stable = 0;
+            el._tailSrc = null;
+        }
+        const cut = stableCut(buf, el._stable);
+        if (cut > el._stable) {
+            el._tail.insertAdjacentHTML('beforebegin', markdown(buf.slice(el._stable, cut)));
+            el._stable = cut;
+        }
+        const tail = buf.slice(el._stable);
+        if (tail !== el._tailSrc) { el._tail.innerHTML = markdown(tail); el._tailSrc = tail; }
+    }
+    // The text block new text goes into: the last thing before the status line.
+    function textBlock(r) {
+        if (r.textEl && r.textEl.nextSibling === r.status) return;
+        if (r.textEl) renderText(r, true);
+        r.textEl = h('div', { class: 'gs-text' });
+        r.textBuf = '';
+        r.bot.insertBefore(r.textEl, r.status);
+    }
     let renderScheduled = false;
     function scheduleRender() {
         if (renderScheduled) return;
@@ -794,105 +1353,135 @@
             renderScheduled = false;
             const r = currentRun;
             if (!r) return;
-            if (r.textEl) r.textEl.innerHTML = markdown(r.textBuf);
-            if (r.thinkEl) r.thinkEl.querySelector('.gs-think-body').innerHTML = markdown(r.thinkBuf);
+            if (r.textDirty) { r.textDirty = false; renderText(r, false); }
+            if (r.thinkDirty && r.thinkEl) { r.thinkDirty = false; r.thinkEl.querySelector('.gs-think-body').innerHTML = markdown(r.thinkBuf); }
             scrollDown();
         });
     }
 
-    const TOOL_LABEL = {
-        get_construction: 'Read the construction', inspect_object: 'Inspected', cas: 'CAS', look: 'Looked at the drawing',
-        run_commands: 'Ran', style_object: 'Styled', delete_objects: 'Deleted', set_view: 'Moved the view',
-        ggb_api: 'API', get_xml: 'Read the XML', set_xml: 'Changed the XML', list_api: 'Listed the API',
-    };
+    function note(kind, ...kids) {
+        return h('div', { class: 'gs-note' + (kind ? ' ' + kind : '') }, kind === 'warn' ? h('span', { class: 'gs-note-ic', html: ICON.warn }) : null, h('span', {}, ...kids));
+    }
+    const settingsLink = () => h('button', { class: 'gs-link', onclick: () => openSettings() }, T.openSettings);
 
     function onEvent(ev) {
         const r = currentRun;
-        if (!r) return;
+        if (!r || !ev) return;
         if (!r.runId) { r.queued.push(ev); return; }
         if (ev.runId !== r.runId) return;
         switch (ev.type) {
             case 'start':
-                r.status.lastChild.textContent = T.thinking;
+                r.phase = 'thinking';
+                updateStatus(r);
                 break;
             case 'thinking-start':
                 if (!r.thinkEl) {
                     r.thinkEl = h('details', { class: 'gs-think live' }, h('summary', { html: ICON.chevron + `<span>${esc(T.reasoning)}</span>` }), h('div', { class: 'gs-think-body' }));
-                    r.bot.insertBefore(r.thinkEl, r.status);
+                    r.bot.insertBefore(r.thinkEl, r.bot.firstChild);
                 }
                 break;
             case 'thinking':
                 r.thinkBuf += ev.text;
                 if (!r.thinkEl) onEvent(Object.assign({}, ev, { type: 'thinking-start' }));
+                r.thinkDirty = true;
                 scheduleRender();
                 break;
             case 'text-start':
                 r.allTextBreak = true;
                 if (r.thinkEl) r.thinkEl.classList.remove('live');
                 r.cards.forEach((c) => settleCard(c));
-                if (r.textEl && r.textBuf.trim()) { r.textBuf += '\n\n'; }
-                if (!r.textEl) { r.textEl = h('div', { class: 'gs-text' }); r.bot.insertBefore(r.textEl, r.status); }
-                else if (r.textEl.nextSibling !== r.status) { // a tool ran in between: start a new text block
-                    r.textEl = h('div', { class: 'gs-text' }); r.textBuf = ''; r.bot.insertBefore(r.textEl, r.status);
-                }
+                if (r.textEl && r.textEl.nextSibling === r.status && r.textBuf.trim()) r.textBuf += '\n\n';
+                textBlock(r);
                 r.status.classList.add('hidden');
                 break;
             case 'text':
                 if (!r.textEl) onEvent({ runId: r.runId, type: 'text-start' });
+                else if (r.textEl.nextSibling !== r.status) { textBlock(r); r.status.classList.add('hidden'); }
                 if (r.allTextBreak) { if (r.allText) r.allText += '\n\n'; r.allTextBreak = false; }
                 r.textBuf += ev.text;
                 r.allText += ev.text;
+                r.textDirty = true;
                 scheduleRender();
                 break;
             case 'tool-pending':
+                r.phase = 'working';
                 r.status.classList.remove('hidden');
-                r.status.lastChild.textContent = T.working;
+                updateStatus(r);
                 break;
             case 'tool-start': {
                 if (r.thinkEl) r.thinkEl.classList.remove('live');
-                const el = h('div', { class: 'gs-tool running' }, h('span', { class: 'gs-tool-ic' }), h('span', { class: 'gs-tool-label' }, TOOL_LABEL[ev.name] || ev.name), h('span', { class: 'gs-tool-detail' }, toolDetail(ev.name, ev.input)));
+                r.phase = 'working';
+                r.status.classList.remove('hidden');
+                const kind = KIND_ICON[ev.kind] ? ev.kind : (KIND[ev.name] || 'tool');
+                const label = ev.label ? String(ev.label) : '';
+                // Planning and asking show up as their own cards, not as steps.
+                if (kind === 'plan' || kind === 'ask') { r.tools.set(ev.id, null); updateStatus(r); break; }
+                r.stepCount++;
+                const el = h('div', { class: 'gs-tool running', 'data-kind': kind },
+                    h('span', { class: 'gs-tool-ic', html: KIND_ICON[kind] }),
+                    h('span', { class: 'gs-tool-label' }, label || T.tool[ev.name] || ev.name),
+                    h('span', { class: 'gs-tool-detail' }, toolDetail(ev.name, ev.input)));
                 const card = stepsCard(r);
                 card.list.append(el);
                 card.rows.push(el);
                 el._card = card;
                 updateCard(card);
                 r.tools.set(ev.id, el);
-                r.status.classList.remove('hidden');
-                r.status.lastChild.textContent = T.working;
+                r.running.push({ id: ev.id, label });
+                updateStatus(r);
                 scrollDown();
                 break;
             }
             case 'tool-end': {
                 const el = r.tools.get(ev.id);
+                r.running = r.running.filter((x) => x.id !== ev.id);
                 if (el) {
+                    const good = ev.ok && !ev.partial;
                     el.classList.remove('running');
-                    el.classList.add(ev.ok && !ev.partial ? 'ok' : 'fail');
-                    el.querySelector('.gs-tool-ic').innerHTML = ev.ok && !ev.partial ? ICON.check : ICON.warn;
+                    el.classList.add(good ? 'ok' : 'fail');
+                    if (!good) el.querySelector('.gs-tool-ic').innerHTML = ICON.warn;
                     if (ev.summary) el.querySelector('.gs-tool-detail').textContent = short(ev.summary, 90);
-                    if (el._card) { if (!(ev.ok && !ev.partial)) el._card.fails++; el._card.t1 = Date.now(); updateCard(el._card); }
+                    if (el._card) { if (!good) el._card.fails++; el._card.t1 = Date.now(); updateCard(el._card); }
                 }
-                r.status.lastChild.textContent = T.thinking;
+                if (!r.running.length) r.phase = 'thinking';
+                updateStatus(r);
                 break;
             }
+            case 'progress':
+                if (ev.step >= 0) { r.progress = { step: +ev.step || 0, max: +ev.max || 0 }; updateStatus(r); }
+                break;
+            case 'plan':
+                renderPlan(r, ev.items);
+                break;
+            case 'ask-user':
+                renderAsk(r, ev);
+                break;
+            case 'result':
+                renderResult(r, ev);
+                break;
+            case 'verify':
+                renderVerify(r, ev);
+                break;
             case 'notice':
-                r.bot.insertBefore(h('div', { class: 'gs-note' }, ev.message), r.status);
+                r.bot.insertBefore(note('', ev.message), r.status);
                 break;
             case 'needs-key':
                 finishRun();
-                r.bot.append(h('div', { class: 'gs-note warn' }, ev.signIn ? `Continue with ${ev.provider} in AI Settings to start. ` : `Add your ${ev.provider || 'Claude'} API key to start. `, h('button', { class: 'gs-link', onclick: () => openSettings() }, 'Open Settings')));
+                r.bot.append(note('warn', ev.signIn ? T.needSignIn(ev.provider || 'ChatGPT') : T.needKey(ev.provider || 'Claude'), ' ', settingsLink()));
                 openSettings();
                 break;
             case 'error':
                 finishRun(ev.edited);
-                r.bot.append(h('div', { class: 'gs-note warn' }, ev.message, ' ', /key/i.test(ev.message) ? h('button', { class: 'gs-link', onclick: () => openSettings() }, 'Open Settings') : null));
+                r.bot.append(note('warn', ev.message, ' ', /key/i.test(ev.message) ? settingsLink() : null));
                 break;
             case 'stopped':
                 finishRun(ev.edited);
-                r.bot.append(h('div', { class: 'gs-note' }, 'Stopped.'));
+                r.bot.append(note('', T.stopped));
                 break;
             case 'done':
                 finishRun(ev.edited, ev.usage);
                 break;
+            // anything else is from a newer main process: ignore it
         }
     }
 
@@ -904,8 +1493,8 @@
         if (name === 'delete_objects') return (input.names || []).join(', ');
         if (name === 'set_view') return `x ${input.xmin}…${input.xmax}, y ${input.ymin}…${input.ymax}`;
         if (name === 'ggb_api') return short(`${input.method}(${(input.args || []).map((a) => JSON.stringify(a)).join(', ')})`, 90);
-        if (name === 'get_xml') return input.name || 'whole file';
-        if (name === 'set_xml') return input.mode === 'replace' ? 'replace all' : 'merge';
+        if (name === 'get_xml') return input.name || T.wholeFile;
+        if (name === 'set_xml') return input.mode === 'replace' ? T.replaceAll : T.merge;
         if (name === 'look') return input.view && input.view !== 'graphics' ? input.view : '';
         return '';
     }
@@ -913,28 +1502,206 @@
     function finishRun(edited, usage) {
         const r = currentRun;
         if (!r) return;
+        clearInterval(r.timer);
         r.status.remove();
         if (r.thinkEl) r.thinkEl.classList.remove('live');
         r.cards.forEach((c) => settleCard(c));
-        if (r.turn) r.turn.raw = r.allText;
-        if (r.textEl) r.textEl.innerHTML = markdown(r.textBuf);
-        if (r.thinkEl) r.thinkEl.querySelector('.gs-think-body').innerHTML = markdown(r.thinkBuf || '_No summary._');
-        r.bot.querySelectorAll('a[data-ext]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); host.openExternal(a.href); }));
-        const foot = h('div', { class: 'gs-msg-foot' });
-        if (edited) {
-            const snap = runHeavy ? runSnapshot : null;
-            const undoBtn = h('button', { class: 'gs-pill', html: ICON.undo + `<span>${esc(T.undo)}</span>`, onclick: () => {
-                try { if (snap) { api().setXML(snap); api().setUndoPoint(); } else api().undo(); } catch (e) { /* ignore */ }
-                undoBtn.disabled = true;
-                undoBtn.querySelector('span').textContent = T.undone;
-            } });
-            foot.append(undoBtn);
-        }
-        if (usage && (usage.input || usage.output)) foot.append(h('span', { class: 'gs-usage', title: 'Tokens used (input incl. cache reads / output)' }, `${fmtTok(usage.input + usage.cacheRead)} in · ${fmtTok(usage.output)} out`));
-        if (foot.childNodes.length) r.bot.append(foot);
+        settlePlan(r);
+        for (const a of r.asks.values()) a.finish(null);
+        r.bot.querySelectorAll('.gs-tool.running').forEach((el) => el.classList.remove('running'));
+        r.running = [];
+        const answers = [...r.results.values()].map((c) => `**${c.title.textContent}**\n\n${c.md}`);
+        if (r.turn) r.turn.raw = [r.allText].concat(answers).filter((s) => s && s.trim()).join('\n\n');
+        renderText(r, true);
+        if (r.thinkEl) r.thinkEl.querySelector('.gs-think-body').innerHTML = markdown(r.thinkBuf || T.noSummary);
+        if (edited) r.bot.append(changesBar(r));
+        if (usage && (usage.input || usage.output)) r.bot.append(h('div', { class: 'gs-usage', title: T.usageTitle }, T.usage(fmtTok((usage.input || 0) + (usage.cacheRead || 0)), fmtTok(usage.output || 0))));
         currentRun = null;
         setBusy(false);
+        scrollDown();
+    }
+
+    // What the reply changed, with the one click that takes it back.
+    function changesBar(r) {
+        const snap = runHeavy ? runSnapshot : null;
+        let added = [], removed = [];
+        try {
+            if (r.before && ready()) {
+                const now = api().getAllObjectNames();
+                const nowSet = new Set(now);
+                added = now.filter((n) => !r.before.has(n));
+                removed = [...r.before].filter((n) => !nowSet.has(n));
+            }
+        } catch (e) { /* ignore */ }
+        const parts = [];
+        if (added.length) parts.push(T.added(added.length));
+        if (removed.length) parts.push(T.removed(removed.length));
+        const title = h('span', { class: 'gs-changes-title' }, parts.length ? parts.join(' · ') : T.changed);
+        const names = added.length ? h('span', { class: 'gs-changes-names' }, added.slice(0, 8).map(prettyName).join(', ') + (added.length > 8 ? '…' : '')) : null;
+        const btn = h('button', { class: 'gs-btn-sm gs-undo', title: T.undoTitle, html: ICON.undo + `<span>${esc(T.undo)}</span>`, onclick: () => {
+            try { if (snap) { api().setXML(snap); api().setUndoPoint(); } else api().undo(); } catch (e) { /* ignore */ }
+            btn.disabled = true;
+            btn.querySelector('span').textContent = T.undone;
+            bar.classList.add('undone');
+        } });
+        const bar = h('div', { class: 'gs-changes' }, h('span', { class: 'gs-card-ic', html: ICON.draw }), h('span', { class: 'gs-changes-text' }, title, names), btn);
+        return bar;
+    }
+
+    // ---------- plan: a live checklist ----------
+    function renderPlan(r, items) {
+        if (!Array.isArray(items)) return;
+        items = items.filter((it) => it && it.text != null).map((it, i) => ({
+            id: String(it.id != null ? it.id : i), text: String(it.text), status: it.status === 'active' || it.status === 'done' ? it.status : 'pending',
+        }));
+        let p = r.plan;
+        if (!p) {
+            if (!items.length) return;
+            const meta = h('span', { class: 'gs-card-meta' });
+            const head = h('button', { class: 'gs-card-head', 'aria-expanded': 'true' },
+                h('span', { class: 'gs-card-ic', html: ICON.plan }), h('span', { class: 'gs-card-title' }, T.plan), meta, h('span', { class: 'gs-card-toggle', html: ICON.caret }));
+            const list = h('ol', { class: 'gs-plan-list' });
+            const bar = h('div', { class: 'gs-plan-bar' }, h('i'));
+            const el = h('div', { class: 'gs-card gs-plan live' }, head, bar, h('div', { class: 'gs-fold' }, h('div', {}, list)));
+            head.addEventListener('click', () => { const c = el.classList.toggle('collapsed'); head.setAttribute('aria-expanded', String(!c)); });
+            r.bot.insertBefore(el, r.status);
+            p = r.plan = { el, head, list, meta, bar: bar.firstChild, rows: new Map(), active: '', done: 0, total: 0 };
+        }
+        const seen = new Set();
+        let done = 0, active = '';
+        items.forEach((it, i) => {
+            seen.add(it.id);
+            let row = p.rows.get(it.id);
+            if (!row) {
+                row = h('li', { class: 'gs-plan-item' }, h('span', { class: 'gs-plan-mark', html: ICON.check }), h('span', { class: 'gs-plan-text' }));
+                p.rows.set(it.id, row);
+            }
+            row.className = 'gs-plan-item ' + it.status;
+            const t = row.lastChild;
+            if (t._src !== it.text) { t.innerHTML = inlineMd(it.text); t._src = it.text; }
+            if (p.list.children[i] !== row) p.list.insertBefore(row, p.list.children[i] || null);
+            if (it.status === 'done') done++;
+            if (it.status === 'active' && !active) active = it.text;
+        });
+        for (const [id, row] of [...p.rows]) if (!seen.has(id)) { row.remove(); p.rows.delete(id); }
+        p.active = plainOf(active);
+        p.done = done;
+        p.total = items.length;
+        p.meta.textContent = T.planCount(done, items.length);
+        p.bar.style.transform = `scaleX(${items.length ? done / items.length : 0})`;
+        updateStatus(r);
+        scrollDown();
+    }
+    function settlePlan(r) {
+        const p = r.plan;
+        if (!p) return;
+        p.el.classList.remove('live');
+        if (p.total && p.done === p.total) {
+            p.meta.textContent = T.planDone(p.total);
+            p.el.classList.add('collapsed', 'complete');
+            p.head.setAttribute('aria-expanded', 'false');
+        }
+    }
+
+    // ---------- ask-user: the AI needs something from you ----------
+    const testAnswers = [];
+    function sendAnswer(id, value) {
+        testAnswers.push({ id, value });
+        if (typeof host.answer !== 'function') return;
+        try { const p = host.answer(id, value); if (p && p.catch) p.catch(() => {}); } catch (e) { /* ignore */ }
+    }
+    function renderAsk(r, ev) {
+        if (ev.id == null) return;
+        const key = String(ev.id);
+        const old = r.asks.get(key);
+        if (old) { if (old.done) return; old.el.remove(); }
+        const options = Array.isArray(ev.options) ? ev.options.filter((o) => o != null && String(o).trim()).map(String).slice(0, 9) : [];
+        const allowText = ev.allowText === true || !options.length;
+        const card = { id: ev.id, allowText, done: false, el: null, answer: null, finish: null };
+        const body = h('div', { class: 'gs-ask-body' });
+        card.finish = (value) => {
+            if (card.done) return;
+            card.done = true;
+            card.el.classList.remove('live');
+            card.el.classList.add('answered');
+            body.replaceChildren(value == null ? h('span', { class: 'gs-ask-skipped' }, T.skipped) : h('span', { class: 'gs-ask-answer', html: inlineMd(value) }));
+            skip.remove();
+            if (r.ask === card) r.ask = [...r.asks.values()].reverse().find((a) => !a.done) || null;
+            if (currentRun === r) { updateStatus(r); syncSend(); }
+        };
+        card.answer = (value) => { if (card.done) return; card.finish(value); sendAnswer(card.id, value); };
+        const skip = h('button', { class: 'gs-link gs-ask-skip', onclick: () => card.answer(null) }, T.skip);
+        if (options.length) {
+            body.append(h('div', { class: 'gs-ask-options' }, options.map((o, i) => h('button', { class: 'gs-ask-opt', onclick: () => card.answer(o) },
+                h('kbd', { class: 'gs-kbd' }, String(i + 1)), h('span', { html: inlineMd(o) })))));
+        }
+        let field = null;
+        if (allowText) {
+            field = h('input', { class: 'gs-ask-input', type: 'text', placeholder: options.length ? T.orType : T.answerPh, 'aria-label': T.answerPh, spellcheck: 'false', autocomplete: 'off' });
+            const sendBtn = h('button', { class: 'gs-btn-sm primary', onclick: () => { const v = field.value.trim(); if (v) card.answer(v); } }, T.send);
+            field.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); sendBtn.click(); } });
+            body.append(h('div', { class: 'gs-ask-row' }, field, sendBtn));
+        }
+        card.el = h('div', { class: 'gs-card gs-ask live', role: 'group', 'aria-label': T.askTitle },
+            h('div', { class: 'gs-ask-head' }, h('span', { class: 'gs-card-ic', html: ICON.askq }), h('span', { class: 'gs-card-title' }, T.askTitle), skip),
+            h('div', { class: 'gs-ask-q gs-text', html: markdown(String(ev.question || '')) }),
+            body);
+        // 1 to 9 pick an option while the card has focus.
+        card.el.addEventListener('keydown', (e) => {
+            if (card.done || e.target === field || e.metaKey || e.ctrlKey || e.altKey) return;
+            const k = +e.key;
+            if (k >= 1 && k <= options.length) { e.preventDefault(); card.answer(options[k - 1]); }
+        });
+        r.asks.set(key, card);
+        r.ask = card;
+        r.bot.insertBefore(card.el, r.status);
+        r.cards.forEach((c) => settleCard(c));
+        r.status.classList.remove('hidden');
+        updateStatus(r);
         syncSend();
+        scrollDown(true);
+        // Take the keyboard only when the user is already in the panel.
+        const a = document.activeElement;
+        if (panelOpen && (!a || a === document.body || ui.panel.contains(a))) {
+            const first = field && !options.length ? field : card.el.querySelector('.gs-ask-opt');
+            if (first) first.focus({ preventScroll: true });
+        }
+    }
+
+    // ---------- result: the checked final answer, set apart ----------
+    function renderResult(r, ev) {
+        const key = String(ev.id != null ? ev.id : 'r' + r.results.size);
+        const md = String(ev.markdown || '');
+        let c = r.results.get(key);
+        if (!c) {
+            const title = h('span', { class: 'gs-card-title' });
+            const body = h('div', { class: 'gs-text gs-result-body' });
+            const foot = h('div', { class: 'gs-result-foot' });
+            const copyBtn = h('button', { class: 'gs-ghost', html: ICON.copy + `<span>${esc(T.copy)}</span>`, onclick: () => copyText(c.md).then(() => {
+                const s = copyBtn.querySelector('span');
+                s.textContent = T.copied;
+                copyBtn.classList.add('done');
+                setTimeout(() => { s.textContent = T.copy; copyBtn.classList.remove('done'); }, 1400);
+            }) });
+            const el = h('div', { class: 'gs-card gs-result' }, h('div', { class: 'gs-result-head' }, h('span', { class: 'gs-card-ic', html: ICON.answer }), title, copyBtn), body, foot);
+            c = { el, title, body, foot, md: null };
+            el._gsResult = c;
+            r.results.set(key, c);
+            r.bot.insertBefore(el, r.status);
+        }
+        c.title.textContent = ev.title ? String(ev.title) : T.result;
+        if (c.md !== md) { c.md = md; c.body.innerHTML = markdown(md); }
+        r.lastResult = c;
+        scrollDown();
+    }
+    // A self-check: one quiet line, on the answer it belongs to when there is one.
+    function renderVerify(r, ev) {
+        const ok = ev.ok !== false;
+        const line = h('div', { class: 'gs-verify ' + (ok ? 'ok' : 'bad') },
+            h('span', { class: 'gs-verify-ic', html: ok ? ICON.check : ICON.warn }),
+            h('span', { html: inlineMd(ev.text ? String(ev.text) : (ok ? T.checked : T.checkFailed)) }));
+        if (r.lastResult) r.lastResult.foot.append(line);
+        else r.bot.insertBefore(line, r.status);
         scrollDown();
     }
 
@@ -943,13 +1710,13 @@
     function stepsCard(r) {
         const prev = r.status.previousSibling;
         if (prev && prev._card && prev._card.live) return prev._card;
-        const title = h('span', { class: 'gs-steps-title' });
-        const meta = h('span', { class: 'gs-steps-meta' });
+        const title = h('span', { class: 'gs-card-title' });
+        const meta = h('span', { class: 'gs-card-meta' });
         const togText = h('span', {});
-        const ic = h('span', { class: 'gs-steps-ic', html: ICON.steps });
-        const head = h('button', { class: 'gs-steps-head', 'aria-expanded': 'false' }, ic, title, meta, h('span', { class: 'gs-steps-toggle' }, togText, h('span', { html: ICON.caret })));
+        const ic = h('span', { class: 'gs-card-ic gs-steps-ic', html: ICON.check });
+        const head = h('button', { class: 'gs-card-head gs-steps-head', 'aria-expanded': 'false' }, ic, title, meta, h('span', { class: 'gs-card-toggle' }, togText, h('span', { html: ICON.caret })));
         const list = h('div', {});
-        const el = h('div', { class: 'gs-steps live' }, head, h('div', { class: 'gs-steps-body' }, list));
+        const el = h('div', { class: 'gs-steps live' }, head, h('div', { class: 'gs-fold' }, list));
         const card = { el, head, list, title, meta, togText, ic, rows: [], fails: 0, live: true, t0: Date.now(), t1: Date.now() };
         el._card = card;
         head.addEventListener('click', () => {
@@ -977,15 +1744,15 @@
         card.el.classList.toggle('collapsed', !card.live && n >= 3);
         if (card.live) {
             card.title.textContent = T.working;
-            card.meta.textContent = '· ' + T.steps(n);
+            card.meta.textContent = T.steps(n);
             card.togText.textContent = ex ? T.hideSteps : T.earlier(Math.max(0, n - LIVE_ROWS));
         } else {
             const secs = Math.round((card.t1 - card.t0) / 1000);
             card.title.textContent = T.steps(n);
-            card.meta.innerHTML = (card.fails ? ` · <span class="bad">${esc(T.failed(card.fails))}</span>` : '') + (secs >= 1 ? ` · ${secs} s` : '');
+            card.meta.innerHTML = [card.fails ? `<span class="bad">${esc(T.failed(card.fails))}</span>` : '', secs >= 1 ? esc(T.secs(secs)) : ''].filter(Boolean).join(' · ');
             card.togText.textContent = ex ? T.hideSteps : T.showSteps;
-            card.ic.innerHTML = card.fails ? ICON.warn : ICON.steps;
-            card.ic.style.color = card.fails ? 'var(--gs-bad)' : '';
+            card.ic.innerHTML = card.fails ? ICON.warn : ICON.check;
+            card.ic.classList.toggle('bad', !!card.fails);
         }
     }
     function fmtTok(n) { return n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + 'k' : String(n); }
@@ -1020,7 +1787,7 @@
         const c = root.cloneNode(true);
         c.querySelectorAll('.gs-tex').forEach((m) => { const t = m.getAttribute('data-tex'); m.replaceWith(m.classList.contains('gs-tex-d') ? `$$${t}$$` : `$${t}$`); });
         c.querySelectorAll('.gs-code-head').forEach((e) => e.remove());
-        c.querySelectorAll('.gs-think, .gs-tool, .gs-msg-foot, .gs-status').forEach((e) => e.remove());
+        c.querySelectorAll('.gs-think, .gs-steps, .gs-plan, .gs-ask, .gs-verify, .gs-changes, .gs-usage, .gs-status, .gs-result-head button').forEach((e) => e.remove());
         const holder = h('div', { style: 'position:fixed;left:-9999px;top:0;white-space:normal' }, c);
         document.body.append(holder);
         const text = holder.innerText.replace(/\n{3,}/g, '\n\n').trim();
@@ -1028,7 +1795,7 @@
         return text;
     }
     function transcript() {
-        return turns.map((t) => `**You:** ${t.text}\n\n**AI:** ${t.raw || (t.bot ? plainText(t.bot) : '')}`).join('\n\n---\n\n');
+        return turns.map((t) => `**${T.you}:** ${t.text}\n\n**GeoSmart:** ${t.raw || (t.bot ? plainText(t.bot) : '')}`).join('\n\n---\n\n');
     }
 
     async function runCodeBlock(btn) {
@@ -1041,7 +1808,7 @@
         try { g.setErrorDialogsActive(true); g.setUndoPoint(); } catch (e) { /* ignore */ }
         const failed = (r.result || []).filter((x) => !x.ok).length;
         const [x, y] = at(btn);
-        flash(failed ? `${failed} of ${commands.length} did not work` : (commands.length === 1 ? 'Done' : `Ran ${commands.length} commands`), x, y);
+        flash(failed ? T.failedN(failed, commands.length) : (commands.length === 1 ? T.done : T.ranN(commands.length)), x, y);
     }
 
     let ctxEl = null;
@@ -1049,6 +1816,7 @@
     function showCtx(items, x, y) {
         closeCtx();
         ctxEl = h('div', { class: 'gs-ctx', role: 'menu' });
+        keepKeys(ctxEl);
         for (const it of items) {
             if (it === '-') { if (ctxEl.lastChild && ctxEl.lastChild.tagName !== 'HR') ctxEl.append(h('hr')); continue; }
             ctxEl.append(h('button', { role: 'menuitem', disabled: it.disabled || false, html: (it.icon || '') + `<span>${esc(it.label)}</span>`, onclick: (e) => { closeCtx(); it.run(e); } }));
@@ -1059,11 +1827,16 @@
         ctxEl.style.top = Math.max(4, Math.min(y, innerHeight - hgt - 4)) + 'px';
         const first = ctxEl.querySelector('button:not(:disabled)');
         if (first) first.focus({ preventScroll: true });
+        // Arrow keys move through the menu.
+        ctxEl.addEventListener('keydown', (e) => {
+            if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+            e.preventDefault();
+            const btns = [...ctxEl.querySelectorAll('button:not(:disabled)')];
+            const i = btns.indexOf(document.activeElement);
+            const next = btns[(i + (e.key === 'ArrowDown' ? 1 : btns.length - 1)) % btns.length];
+            if (next) next.focus();
+        });
     }
-    const IC_COPY = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>';
-    const IC_EDIT = ICON.draw;
-    const IC_RETRY = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4.5h-4.5"/></svg>';
-    const IC_TEX = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 5H7l6 7-6 7h11"/></svg>';
 
     function onThreadMenu(e) {
         const msg = e.target.closest('.gs-msg');
@@ -1075,25 +1848,27 @@
         const sel = String(getSelection() || '').trim();
         const tex = e.target.closest('.gs-tex');
         const code = e.target.closest('.gs-code');
+        const res = e.target.closest('.gs-result');
         const busy = !!currentRun;
         const items = [];
-        if (sel) items.push({ label: 'Copy selection', icon: IC_COPY, run: () => copyText(sel) });
-        if (tex) items.push({ label: 'Copy LaTeX', icon: IC_TEX, run: () => copyText(tex.getAttribute('data-tex')) });
-        if (code) items.push({ label: 'Copy code', icon: IC_COPY, run: () => copyText(code.querySelector('pre').innerText) });
-        if (code && code.classList.contains('gs-code-ggb')) items.push({ label: 'Run in GeoGebra', icon: ICON.draw, run: () => runCodeBlock(code.querySelector('[data-gs-run]')) });
+        if (sel) items.push({ label: T.copySel, icon: ICON.copy, run: () => copyText(sel) });
+        if (tex) items.push({ label: T.copyTex, icon: ICON.tex, run: () => copyText(tex.getAttribute('data-tex')) });
+        if (code) items.push({ label: T.copyCode, icon: ICON.copy, run: () => copyText(code.querySelector('pre').innerText) });
+        if (code && code.classList.contains('gs-code-ggb')) items.push({ label: T.runGgb, icon: ICON.draw, run: () => runCodeBlock(code.querySelector('[data-gs-run]')) });
+        if (res && res._gsResult) items.push({ label: T.copyAnswer, icon: ICON.copy, run: () => copyText(res._gsResult.md) });
         if (items.length) items.push('-');
         if (isUser) {
-            items.push({ label: 'Copy message', icon: IC_COPY, run: () => copyText(turn.text) });
-            items.push({ label: 'Edit message', icon: IC_EDIT, run: () => startEdit(turn) });
+            items.push({ label: T.copyMsg, icon: ICON.copy, run: () => copyText(turn.text) });
+            items.push({ label: T.editMsg, icon: ICON.draw, run: () => startEdit(turn) });
         } else {
             const done = currentRun == null || currentRun.turn !== turn;
-            items.push({ label: 'Copy reply', icon: IC_COPY, disabled: !done, run: () => copyText(plainText(turn.bot)) });
-            items.push({ label: 'Copy as Markdown', icon: IC_TEX, disabled: !done || !turn.raw, run: () => copyText(turn.raw) });
-            items.push({ label: 'Edit question', icon: IC_EDIT, run: () => startEdit(turn) });
-            items.push({ label: 'Try again', icon: IC_RETRY, disabled: busy, run: () => resend(turn, turn.text) });
+            items.push({ label: T.copyReply, icon: ICON.copy, disabled: !done, run: () => copyText(plainText(turn.bot)) });
+            items.push({ label: T.copyMd, icon: ICON.tex, disabled: !done || !turn.raw, run: () => copyText(turn.raw) });
+            items.push({ label: T.editQ, icon: ICON.draw, run: () => startEdit(turn) });
+            items.push({ label: T.retry, icon: ICON.retry, disabled: busy, run: () => resend(turn, turn.text) });
         }
         items.push('-');
-        items.push({ label: 'Copy whole chat', icon: IC_COPY, disabled: !turns.length, run: () => copyText(transcript()) });
+        items.push({ label: T.cCopyChat, icon: ICON.copy, disabled: !turns.length, run: () => copyText(transcript()) });
         showCtx(items, e.clientX, e.clientY);
     }
 
@@ -1109,9 +1884,9 @@
             else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancel(); }
         });
         const box = h('div', { class: 'gs-edit' }, ta, h('div', { class: 'gs-edit-row' },
-            h('span', { class: 'gs-edit-hint' }, 'Replies after this are replaced'),
-            h('button', { class: 'gs-btn-sm', onclick: cancel }, 'Cancel'),
-            h('button', { class: 'gs-btn-sm primary', onclick: send }, 'Send')));
+            h('span', { class: 'gs-edit-hint' }, T.editHint),
+            h('button', { class: 'gs-btn-sm', onclick: cancel }, T.cancel),
+            h('button', { class: 'gs-btn-sm primary', onclick: send }, T.send)));
         bubble.style.display = 'none';
         bubble.after(box);
         ta.focus();
@@ -1119,7 +1894,7 @@
         ta.style.height = Math.min(220, Math.max(64, ta.scrollHeight + 2)) + 'px';
     }
 
-    // Drop this question and everything after it (here and in Claude's
+    // Drop this question and everything after it (here and in the AI's
     // memory of the chat), then ask again from that point.
     async function resend(turn, text) {
         if (currentRun) {
@@ -1136,24 +1911,42 @@
         if (!turns.length) ui.thread.append(ui.empty);
         await ask(text, turn.target);
         const last = turns[turns.length - 1];
-        if (last && text !== turn.text) last.userEl.append(h('div', { class: 'gs-edited' }, 'Edited'));
+        if (last && text !== turn.text) last.userEl.append(h('div', { class: 'gs-edited' }, T.edited));
     }
 
-    function wireThread() {
-        ui.thread.addEventListener('contextmenu', onThreadMenu);
-        ui.thread.addEventListener('click', (e) => {
+    function wireThread(thread) {
+        thread.addEventListener('contextmenu', onThreadMenu);
+        // Middle-click and drag would also navigate or open a window: block them on links.
+        thread.addEventListener('auxclick', (e) => { if (e.target.closest('a')) e.preventDefault(); });
+        thread.addEventListener('dragstart', (e) => { if (e.target.closest('a')) e.preventDefault(); });
+        thread.addEventListener('click', (e) => {
+            // Every link in the thread opens outside; the GeoGebra window itself never navigates.
+            const link = e.target.closest('a');
+            if (link && thread.contains(link)) {
+                e.preventDefault();
+                if (link.hasAttribute('data-ext') && /^https:\/\//i.test(link.href)) host.openExternal(link.href);
+                return;
+            }
             const run = e.target.closest('[data-gs-run]');
             if (run) { runCodeBlock(run); return; }
             const cp = e.target.closest('[data-gs-copy]');
-            if (cp) { copyText(cp.closest('.gs-code').querySelector('pre').innerText).then(() => { const [x, y] = at(cp); flash('Copied', x, y); }); return; }
+            if (cp) { copyText(cp.closest('.gs-code').querySelector('pre').innerText).then(() => { const [x, y] = at(cp); flash(T.copied, x, y); }); return; }
             const tex = e.target.closest('.gs-tex');
-            if (tex && !String(getSelection() || '')) { copyText(tex.getAttribute('data-tex')).then(() => flash('LaTeX copied', e.clientX, e.clientY - 6)); }
+            if (tex && !String(getSelection() || '')) { copyText(tex.getAttribute('data-tex')).then(() => flash(T.texCopied, e.clientX, e.clientY - 6)); }
         });
-        ui.thread.addEventListener('scroll', closeCtx, { passive: true });
-        document.addEventListener('mousedown', (e) => { if (ctxEl && !ctxEl.contains(e.target)) closeCtx(); }, true);
-        document.addEventListener('keydown', (e) => { if (ctxEl && e.key === 'Escape') { e.stopPropagation(); closeCtx(); } }, true);
-        window.addEventListener('blur', closeCtx);
+        thread.addEventListener('scroll', () => {
+            closeCtx();
+            const top = thread.scrollTop;
+            const gap = thread.scrollHeight - top - thread.clientHeight;
+            if (gap < 48) stick = true;
+            else if (top < lastTop - 4) stick = false;
+            lastTop = top;
+            ui.jump.classList.toggle('show', !stick && gap > 200);
+        }, { passive: true });
     }
+    document.addEventListener('mousedown', (e) => { if (ctxEl && !ctxEl.contains(e.target)) closeCtx(); }, true);
+    document.addEventListener('keydown', (e) => { if (ctxEl && e.key === 'Escape') { e.stopPropagation(); closeCtx(); } }, true);
+    window.addEventListener('blur', closeCtx);
 
     // ---------- settings sheet ----------
     async function openSettings() {
@@ -1161,68 +1954,72 @@
         const s = settings;
         const pid = s.provider;
         const prov = s.providers[pid];
-        const keyInput = h('input', { class: 'gs-field', type: 'password', placeholder: prov.hasKey ? `Saved (${prov.keyHint}). Paste a new key to replace it.` : (prov.keyPlaceholder || 'API key'), autocomplete: 'off', spellcheck: 'false' });
-        ['keydown', 'keyup', 'keypress'].forEach((t) => keyInput.addEventListener(t, (e) => { e.stopPropagation(); if (t === 'keydown' && e.key === 'Enter') saveKey(); }));
-        const keyStatus = h('div', { class: 'gs-key-status' + (prov.hasKey ? ' ok' : '') }, prov.hasKey ? `Key saved in ${s.keyStore} (${prov.keyHint}).` : `No key yet. GeoSmart uses your own ${prov.name} API key.`);
+        const pname = T.provName[pid] || prov.name;
+        const keyInput = h('input', { class: 'gs-field', type: 'password', placeholder: prov.hasKey ? T.keySavedPh(prov.keyHint) : (prov.keyPlaceholder || T.keyPh), autocomplete: 'off', spellcheck: 'false', 'aria-label': T.sKey(pname) });
+        const keyStatus = h('div', { class: 'gs-key-status' + (prov.hasKey ? ' ok' : '') }, prov.hasKey ? T.keySaved(s.keyStore, prov.keyHint) : T.keyNone(prov.name));
+        const saveBtn = h('button', { class: 'gs-btn primary', onclick: () => saveKey() }, prov.hasKey ? T.test : T.save);
+        keyInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveKey(); });
+        keyInput.addEventListener('input', () => { saveBtn.textContent = prov.hasKey && !keyInput.value.trim() ? T.test : T.save; });
         async function saveKey() {
             const k = keyInput.value.trim();
             keyStatus.className = 'gs-key-status';
             if (!k) {
-                keyStatus.textContent = 'Testing saved key…';
+                if (!prov.hasKey) { keyInput.focus(); keyStatus.textContent = T.keyNone(prov.name); return; }
+                keyStatus.textContent = T.keyTesting;
                 const t = await host.testKey(pid, '');
                 keyStatus.textContent = t.message; keyStatus.className = 'gs-key-status ' + (t.ok ? 'ok' : 'bad');
                 return;
             }
-            keyStatus.textContent = 'Checking key…';
+            keyStatus.textContent = T.keyChecking;
             const t = await host.testKey(pid, k);
             if (!t.ok) { keyStatus.textContent = t.message; keyStatus.className = 'gs-key-status bad'; return; }
             try {
                 const r = await host.setKey(pid, k);
                 keyInput.value = '';
-                keyInput.placeholder = `Saved (${r.keyHint}). Paste a new key to replace it.`;
-                keyStatus.textContent = t.message + ' Saved.';
+                keyInput.placeholder = T.keySavedPh(r.keyHint);
+                keyStatus.textContent = t.message + ' ' + T.savedDot;
                 keyStatus.className = 'gs-key-status ok';
-                refreshSettings();
+                await refreshSettings();
+                openSettings();
             } catch (e) { keyStatus.textContent = String(e.message || e); keyStatus.className = 'gs-key-status bad'; }
         }
         const host_ = (u) => { try { return new URL(u).host; } catch (e) { return u; } };
         const ext = (url, text) => h('a', { href: '#', onclick: (e) => { e.preventDefault(); host.openExternal(url); } }, text || host_(url));
-        // Key section, or for a sign-in provider (Codex) its status.
+        const head = (title, sub) => h('div', { class: 'gs-sec-head' }, h('h3', {}, title), sub ? h('p', {}, sub) : null);
+        const testBtn = (st) => h('button', { class: 'gs-btn', onclick: async () => { st.className = 'gs-key-status'; st.textContent = T.checking; const t = await host.testKey(pid, ''); st.textContent = t.message; st.className = 'gs-key-status ' + (t.ok ? 'ok' : 'bad'); } }, T.test);
+        // Key section, or for a sign-in provider its status.
         let access;
         if (prov.needsKey) {
             access = h('section', {},
-                h('h3', {}, `${prov.name} API key`),
-                h('div', { class: 'gs-key-row' }, keyInput, h('button', { class: 'gs-btn primary', onclick: saveKey }, prov.hasKey ? 'Test / Save' : 'Save')),
+                head(T.sKey(pname)),
+                h('div', { class: 'gs-key-row' }, keyInput, saveBtn),
                 keyStatus,
-                h('div', { class: 'gs-help' }, 'Get a key at ', ext(prov.keyUrl), `. It is stored in ${s.keyStore} and only sent to ${prov.name}.`, prov.note ? ' ' + prov.note : ''),
-                prov.hasKey ? h('button', { class: 'gs-link danger', onclick: async () => { await host.clearKey(pid); openSettings(); } }, 'Remove saved key') : null);
+                h('div', { class: 'gs-help' }, T.keyGet, ext(prov.keyUrl), T.keyStored(s.keyStore, prov.name), prov.note ? ' ' + prov.note : ''),
+                prov.hasKey ? h('button', { class: 'gs-link danger', onclick: async () => { await host.clearKey(pid); openSettings(); } }, T.removeKey) : null);
         } else if (prov.signIn) {
             // Sign in with ChatGPT: the user's plan, no key.
             const st = h('div', { class: 'gs-key-status' + (prov.available.ok ? ' ok' : '') }, prov.available.message);
-            const busyBtn = (b, text) => { b.disabled = true; b.classList.add('waiting'); b.querySelector('span').textContent = text; };
-            const signInBtn = h('button', { class: 'gs-btn gs-chatgpt-btn', html: ICON.chatgpt + '<span>Continue with ChatGPT</span>', onclick: async () => {
-                busyBtn(signInBtn, 'Waiting for your browser…');
-                st.className = 'gs-key-status'; st.textContent = 'Finish signing in in your browser, then come back here.';
+            const signInBtn = h('button', { class: 'gs-btn gs-chatgpt-btn', html: ICON.chatgpt + `<span>${esc(T.cgBtn)}</span>`, onclick: async () => {
+                signInBtn.disabled = true; signInBtn.classList.add('waiting'); signInBtn.querySelector('span').textContent = T.cgWaiting;
+                st.className = 'gs-key-status'; st.textContent = T.cgFinish;
                 const r = await host.chatgptSignIn();
                 if (r && r.ok) openSettings();
-                else { st.className = 'gs-key-status bad'; st.textContent = (r && r.message) || 'Sign-in failed.'; signInBtn.disabled = false; signInBtn.classList.remove('waiting'); signInBtn.querySelector('span').textContent = 'Continue with ChatGPT'; }
+                else { st.className = 'gs-key-status bad'; st.textContent = (r && r.message) || T.cgFailed; signInBtn.disabled = false; signInBtn.classList.remove('waiting'); signInBtn.querySelector('span').textContent = T.cgBtn; }
             } });
             access = h('section', {},
-                h('h3', {}, 'ChatGPT plan'),
+                head(T.sConnect(pname)),
                 st,
                 prov.available.ok
-                    ? h('div', { class: 'gs-key-row' },
-                        h('button', { class: 'gs-btn', onclick: async () => { st.className = 'gs-key-status'; st.textContent = 'Checking…'; const t = await host.testKey(pid, ''); st.textContent = t.message; st.className = 'gs-key-status ' + (t.ok ? 'ok' : 'bad'); } }, 'Test'),
-                        h('button', { class: 'gs-btn', onclick: async () => { await host.chatgptSignOut(); openSettings(); } }, 'Sign out'))
+                    ? h('div', { class: 'gs-key-row' }, testBtn(st), h('button', { class: 'gs-btn', onclick: async () => { await host.chatgptSignOut(); openSettings(); } }, T.signOut))
                     : signInBtn,
-                h('div', { class: 'gs-help' }, prov.note + ' ', ext(prov.manageUrl, 'Manage usage'), '. Sign-in happens on openai.com; GeoSmart never sees your password.'));
+                h('div', { class: 'gs-help' }, prov.note ? prov.note + ' ' : '', prov.manageUrl ? ext(prov.manageUrl, T.manage) : null, prov.manageUrl ? '. ' : '', T.cgHelp));
         } else {
-            const st = h('div', { class: 'gs-key-status' + (prov.available.ok ? ' ok' : ' bad') }, prov.available.message || (prov.available.ok ? 'Ready.' : 'Not available.'));
+            const st = h('div', { class: 'gs-key-status' + (prov.available.ok ? ' ok' : ' bad') }, prov.available.message || (prov.available.ok ? T.readyDot : T.notAvail));
             access = h('section', {},
-                h('h3', {}, prov.name),
+                head(T.sConnect(pname)),
                 st,
                 prov.note ? h('div', { class: 'gs-help' }, prov.note) : null,
-                prov.available.ok ? h('button', { class: 'gs-btn', onclick: async () => { st.className = 'gs-key-status'; st.textContent = 'Checking…'; const t = await host.testKey(pid, ''); st.textContent = t.message; st.className = 'gs-key-status ' + (t.ok ? 'ok' : 'bad'); } }, 'Test') : null);
+                prov.available.ok ? h('div', { class: 'gs-key-row' }, testBtn(st)) : null);
         }
         const seg = (name, options, value, onPick) => {
             const wrap = h('div', { class: 'gs-seg', role: 'radiogroup', 'data-name': name });
@@ -1236,49 +2033,54 @@
             }
             return wrap;
         };
-        const effortHelp = {
-            low: 'Fastest and cheapest. Good for quick drawings and simple questions.',
-            medium: 'Balanced. A good default for most homework and constructions.',
-            high: 'Thinks longer. Better for proofs, tricky geometry and multi-step builds.',
-            xhigh: 'Extra careful. For hard problems where accuracy matters most.',
-            max: 'No limit on effort. Slowest and most expensive.',
-        };
-        const effortNote = h('div', { class: 'gs-help' }, effortHelp[s.effort]);
+        const effortNote = h('div', { class: 'gs-help' }, T.effortHelp[s.effort] || '');
         const save = async (partial) => { await host.setSettings(partial); await refreshSettings(); };
         const toggle = (label, sub, key) => {
-            const input = h('input', { type: 'checkbox', class: 'gs-switch' });
+            const input = h('input', { type: 'checkbox', class: 'gs-switch', role: 'switch' });
             input.checked = !!s[key];
             input.addEventListener('change', () => save({ [key]: input.checked }));
             return h('label', { class: 'gs-toggle' }, h('span', {}, h('span', { class: 'gs-toggle-label' }, label), h('span', { class: 'gs-help' }, sub)), input);
         };
         const order = ['anthropic', 'chatgpt', 'openai', 'gemini'].filter((id) => s.providers[id]);
-        const SUB = { anthropic: 'API key', chatgpt: 'Your plan', openai: 'API key', gemini: 'API key' };
-        const LABEL = { anthropic: 'Claude', chatgpt: 'ChatGPT', openai: 'OpenAI', gemini: 'Gemini' };
+        const provReady = (p) => (p.needsKey ? p.hasKey : !!(p.available && p.available.ok));
+        const provCards = h('div', { class: 'gs-provs', role: 'radiogroup', 'data-name': 'provider' }, order.map((id) => {
+            const p = s.providers[id];
+            const ok = provReady(p);
+            return h('button', { class: 'gs-prov' + (id === pid ? ' on' : ''), role: 'radio', 'aria-checked': String(id === pid), 'data-value': id,
+                onclick: async () => { if (id === pid) return; await save({ provider: id }); if (turns.length) await newChat(); openSettings(); } },
+                h('span', { class: 'gs-prov-name' }, T.provName[id] || p.name),
+                h('span', { class: 'gs-prov-sub' }, T.provSub[id] || ''),
+                h('span', { class: 'gs-prov-state' + (ok ? ' ok' : '') }, ok ? T.ready : T.notSet));
+        }));
         const models = Object.entries(prov.models).map(([value, label]) => ({ value, label }));
-        const sheet = h('div', { class: 'gs-sheet', role: 'dialog', 'aria-label': 'AI Settings' },
-            h('header', { class: 'gs-sheet-head' }, h('h2', {}, 'AI Settings'), h('button', { class: 'gs-icon-btn', html: ICON.close, title: 'Close', onclick: closeSettings })),
+        const sheet = h('div', { class: 'gs-sheet' + (ui.settings.classList.contains('hidden') ? ' gs-enter-anim' : ''), role: 'dialog', 'aria-modal': 'true', 'aria-label': T.sTitle, tabindex: '-1' },
+            h('header', { class: 'gs-sheet-head' }, h('h2', {}, T.sTitle), h('button', { class: 'gs-icon-btn', html: ICON.close, title: T.close, 'aria-label': T.close, onclick: closeSettings })),
             order.length > 1 ? h('section', {},
-                h('h3', {}, 'AI provider'),
-                seg('provider', order.map((id) => ({ value: id, label: LABEL[id] || s.providers[id].name, sub: SUB[id] })), pid, async (v) => { await save({ provider: v }); if (turns.length) await newChat(); openSettings(); }),
-                h('div', { class: 'gs-help' }, 'Switching starts a new chat.')) : null,
+                head(T.sProvider, T.sProviderHelp + (turns.length ? ' ' + T.sSwitch : '')),
+                provCards) : null,
             access,
             h('section', {},
-                h('h3', {}, 'Model'),
+                head(T.sModel, T.sModelHelp),
                 models.length > 1 ? seg('model', models, s.models[pid], (v) => save({ models: { [pid]: v } })) : h('div', { class: 'gs-help' }, models[0] ? models[0].label : '')),
             h('section', {},
-                h('h3', {}, 'Effort'),
-                seg('effort', [{ value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }, { value: 'xhigh', label: 'Extra' }, { value: 'max', label: 'Max' }], s.effort, (v) => { effortNote.textContent = effortHelp[v]; save({ effort: v }); }),
+                head(T.sEffort, T.sEffortHelp),
+                seg('effort', ['low', 'medium', 'high', 'xhigh', 'max'].map((v) => ({ value: v, label: T.effortSeg[v] })), s.effort, (v) => { effortNote.textContent = T.effortHelp[v]; save({ effort: v }); }),
                 effortNote),
             h('section', {},
-                h('h3', {}, 'Appearance'),
-                seg('theme', [{ value: 'auto', label: 'Auto', sub: 'Follows your system' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }], s.theme || 'auto', (v) => save({ theme: v }))),
+                head(T.sAllow),
+                toggle(T.allowEdits, T.allowEditsSub, 'allowEdits'),
+                toggle(T.showThinking, T.showThinkingSub, 'showThinking')),
             h('section', {},
-                toggle('Allow the AI to edit the construction', 'Off means it can read, look and explain, but never changes your drawing.', 'allowEdits'),
-                toggle('Show reasoning summaries', 'A collapsible summary of how the AI approached the problem.', 'showThinking')));
-        ui.settings.innerHTML = '';
-        ui.settings.append(sheet);
+                head(T.sLook),
+                seg('theme', [{ value: 'auto', label: T.auto, sub: T.autoSub }, { value: 'light', label: T.light }, { value: 'dark', label: T.dark }], s.theme || 'auto', (v) => save({ theme: v }))),
+            s.version ? h('footer', { class: 'gs-sheet-foot' }, T.capAbout(s.version)) : null);
+        const top = ui.settings.firstChild ? ui.settings.firstChild.scrollTop : 0;
+        const wasOpen = !ui.settings.classList.contains('hidden');
+        ui.settings.replaceChildren(sheet);
         ui.settings.classList.remove('hidden');
-        if (prov.needsKey && !prov.hasKey) setTimeout(() => keyInput.focus(), 50);
+        if (wasOpen) sheet.scrollTop = top;
+        if (prov.needsKey && !prov.hasKey) setTimeout(() => keyInput.focus({ preventScroll: wasOpen }), 50);
+        else if (!wasOpen) sheet.focus({ preventScroll: true });
     }
     function closeSettings() { ui.settings.classList.add('hidden'); }
 
@@ -1331,13 +2133,13 @@
     }
 
     document.addEventListener('contextmenu', (e) => {
-        if (e.target.closest && e.target.closest('.gs-panel, .gs-quick-wrap, .gs-sheet-wrap')) return;
+        if (e.target.closest && e.target.closest('.gs-panel, .gs-quick-wrap, .gs-sheet-wrap, .gs-pop, .gs-ctx')) return;
         const a = areaAt(e.clientX, e.clientY);
         lastRight = { t: Date.now(), x: e.clientX, y: e.clientY, area: a.area, row: a.row, point: a.area === 'graphics' ? graphPoint(e.clientX, e.clientY) : null };
     }, true);
     document.addEventListener('pointerdown', (e) => {
         if (e.button !== 2) return;
-        if (e.target.closest && e.target.closest('.gs-panel, .gs-quick-wrap, .gs-sheet-wrap')) return;
+        if (e.target.closest && e.target.closest('.gs-panel, .gs-quick-wrap, .gs-sheet-wrap, .gs-pop, .gs-ctx')) return;
         const a = areaAt(e.clientX, e.clientY);
         lastRight = { t: Date.now(), x: e.clientX, y: e.clientY, area: a.area, row: a.row, point: a.area === 'graphics' ? graphPoint(e.clientX, e.clientY) : null };
     }, true);
@@ -1374,7 +2176,7 @@
         let object = objectFromText(title);
         if (!object && lastRight.area === 'algebra') object = rowObject(lastRight.row);
         if (lastRight.area === 'other' && !object) return;
-        const target = { area: lastRight.area, point: lastRight.point, object, label: object ? (title && objectFromText(title) ? title.trim() : object) : (lastRight.point ? `the point (${lastRight.point.x}, ${lastRight.point.y})` : null) };
+        const target = { area: lastRight.area, point: lastRight.point, object, label: object ? (title && objectFromText(title) ? title.trim() : object) : (lastRight.point ? T.thePoint(lastRight.point.x, lastRight.point.y) : null) };
         if (object && target.label.length > 40) target.label = object;
 
         const items = [];
@@ -1426,21 +2228,23 @@
     // ---------- keyboard + menu bar ----------
     // On macOS the menu bar owns these shortcuts too; on Windows there is no
     // menu bar, so the page handles Ctrl+K / J / , / . / Shift+K itself.
+    // Only these combinations are taken: with the panel closed, every other
+    // key goes to GeoGebra untouched.
     document.addEventListener('keydown', (e) => {
         if (!modKey(e) || e.altKey) return;
         const k = e.key.toLowerCase();
         const take = () => { e.preventDefault(); e.stopPropagation(); };
         if (k === 'k' && !e.shiftKey) { take(); openQuick(null); }
-        else if (k === 'k' && e.shiftKey && !IS_MAC) { take(); newChat(); }
+        else if (k === 'k' && e.shiftKey && !IS_MAC) { take(); togglePanel(true); newChat(); }
         else if (k === 'j') { take(); togglePanel(); }
         else if (k === ',' && !IS_MAC) { take(); openSettings(); }
         else if (k === '.') { if (currentRun) { take(); host.stop(); } }
     }, true);
     document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') {
-            if (!ui.quick.classList.contains('hidden')) closeQuick();
-            else if (!ui.settings.classList.contains('hidden')) closeSettings();
-        }
+        if (e.key !== 'Escape' || !ui.quick) return;
+        if (!ui.quick.classList.contains('hidden')) { e.stopPropagation(); closeQuick(); }
+        else if (!ui.settings.classList.contains('hidden')) { e.stopPropagation(); closeSettings(); }
+        else if (!ui.caps.hidden && ui.panel.contains(document.activeElement)) { e.stopPropagation(); toggleCaps(false); ui.helpBtn.focus(); }
     }, true);
 
     host.onMenu((action) => {
@@ -1448,7 +2252,7 @@
             case 'settings': openSettings(); break;
             case 'ask': openQuick(null); break;
             case 'toggle': togglePanel(); break;
-            case 'new': newChat(); break;
+            case 'new': togglePanel(true); newChat(); break;
             case 'stop': host.stop(); break;
             case 'explain-all': ask(T.pExplainAll, null); break;
             case 'check': ask(T.pCheck, null); break;
@@ -1456,7 +2260,44 @@
     });
     host.onEvent(onEvent);
 
-    window.GeoSmart = { runTool, ask, openQuick, togglePanel, openSettings, markdown, _test: { decorateMenu, objectFromText, graphPoint, buildContext, turns, resend, startEdit, onThreadMenu, transcript, plainText } };
+    // ---------- test hooks ----------
+    // Rebuild the whole UI, for switching language or platform labels in a test.
+    function rebuild() {
+        closePop(); closeCtx();
+        if (currentRun) clearInterval(currentRun.timer);
+        currentRun = null;
+        turns.length = 0;
+        pendingContext = null;
+        mathCache.clear();
+        for (const el of [ui.panel, ui.quick, ui.settings]) if (el) el.remove();
+        buildUI();
+        if (panelOpen) { ui.panel.classList.add('open'); ui.panel.inert = false; }
+        return refreshSettings();
+    }
+    let fakeSeq = 0;
+    const test = {
+        decorateMenu, objectFromText, graphPoint, buildContext, turns, resend, startEdit, onThreadMenu, transcript, plainText, stableCut, showCaps,
+        answers: testAnswers,
+        // Start a reply without the main process, then feed it events with emit().
+        fakeRun(text, target) {
+            togglePanel(true);
+            const r = beginTurn(text || 'Test', target || null);
+            attachRun(r, 'test-' + (++fakeSeq));
+            return r.runId;
+        },
+        // Feed one event straight into the event handler (the current run's id is filled in).
+        emit(ev) {
+            if (!currentRun) return false;
+            onEvent(Object.assign({ runId: currentRun.runId }, ev));
+            return true;
+        },
+        busy: () => !!currentRun,
+        setLang(code) { T = STR[code === 'nb' ? 'nb' : 'en']; return rebuild(); },
+        setPlatform(mac) { IS_MAC = !!mac; MOD = IS_MAC ? '⌘' : 'Ctrl+'; SHIFT_MOD = IS_MAC ? '⇧⌘' : 'Ctrl+Shift+'; return rebuild(); },
+        setPanelWidth(w) { setPanelW(w, false); relayout(); return panelW; },
+    };
+
+    window.GeoSmart = { runTool, ask, openQuick, togglePanel, openSettings, markdown, _test: test };
 
     // ---------- boot ----------
     (async function boot() {
