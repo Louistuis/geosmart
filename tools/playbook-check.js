@@ -1,6 +1,8 @@
 // Proves the playbook recipes in the real app.
 //
 //   node tools/playbook-check.js [--port 9344] [--only id,id] [--file extra.md] [--fill] [--dump out.tsv]
+//   node tools/playbook-check.js --names     with the app started in Norwegian (LANG=nb_NO.UTF-8): checks every
+//                                            "Løs = Solve" pair in norway.md against GeoGebra's own translation
 //
 // Start the hidden test app first (README, Development) with GEOSMART_DEBUG_PORT.
 // The script reads every fenced block in src/geosmart/playbooks/*.md:
@@ -8,7 +10,9 @@
 //   ```ggb        each line goes through ggbApplet.evalCommand (the run_commands tool)
 //   ```cas        each line goes through ggbApplet.evalCommandCAS (the cas tool)
 //   ```api        each line is method(json, args) called on ggbApplet (the ggb_api tool)
-//                 in cas and api blocks a line starting with "ggb: " is set-up run through evalCommand
+//                 in any block a line starting with "ggb: " is set-up run through evalCommand
+//                 (in trap blocks set-up lines must succeed like normal lines)
+//                 "wait: 1500" in any block pauses that long (ms, at most 5000) and is not counted
 //   ```ggb-trap   every line must FAIL (rejected, or the result is undefined)
 //   ```cas-trap   every line must return ? or nothing
 //
@@ -63,11 +67,14 @@
                 }
             }
             let changed = false;
-            if (!ok) { try { changed = a.getXML() !== xml0; } catch (e) { /* ignore */ } }
+            try { changed = a.getXML() !== xml0; } catch (e) { /* ignore */ }
+            // View commands (ZoomIn(2, P), SetViewDirection, 3D ZoomIn) animate: look again a moment later.
+            if (!ok && !changed && !err) { await sleep(1200); try { changed = a.getXML() !== xml0; } catch (e) { /* ignore */ } }
             const made = a.getAllObjectNames().filter((n) => !before.has(n));
             const values = made.slice(0, 8).map((n) => { try { return a.getValueString(n); } catch (e) { return n; } });
             const undef = made.filter((n) => { try { return !a.isDefined(n); } catch (e) { return false; } });
-            return { ok: ok || changed, out: values.join('; '), created: made.length, undef: undef.length, err: err.slice(0, 160) };
+            // evalCommand can answer true and still do nothing (InflectionPoint(sin(x))): count that as no effect.
+            return { ok: (ok && (made.length > 0 || changed)) || changed, out: values.join('; '), created: made.length, undef: undef.length, err: err.slice(0, 160) };
         }
 
         async function cas(expr) {
@@ -75,8 +82,14 @@
             const before = new Set(a.getAllObjectNames());
             let out = '', err = '';
             try { out = a.evalCommandCAS(expr); } catch (e) { err = String(e && e.message || e).slice(0, 160); }
-            // Like the cas tool: drop helper objects the CAS left behind.
-            for (const n of a.getAllObjectNames()) if (!before.has(n)) { try { a.deleteObject(n); } catch (e) { /* ignore */ } }
+            // Like the cas tool: drop helper objects the CAS left behind, but keep its hidden
+            // constants (c_{1}, c_{2} from integrals and ODEs, k_{1} from trig equations).
+            // Deleting them makes every later CAS answer in the same construction print
+            // 1.00000000000000 or 0.00000000000000 where c_{1} or k_{1} belongs.
+            for (const n of a.getAllObjectNames()) {
+                if (before.has(n) || /^[ck]_\{?\d+\}?$/.test(n)) continue;
+                try { a.deleteObject(n); } catch (e) { /* ignore */ }
+            }
             out = out == null ? '' : String(out);
             return { ok: out !== '' && out !== '?', out, err };
         }
@@ -107,7 +120,7 @@
             for (const l of block.lines) {
                 const t0 = Date.now();
                 let r;
-                try { r = l.ch === 'cas' ? await cas(l.cmd) : l.ch === 'api' ? await api(l.cmd) : await ggb(l.cmd); }
+                try { r = l.ch === 'wait' ? (await sleep(Math.min(5000, +l.cmd || 0)), { ok: true, out: '' }) : l.ch === 'cas' ? await cas(l.cmd) : l.ch === 'api' ? await api(l.cmd) : await ggb(l.cmd); }
                 catch (e) { r = { ok: false, out: '', err: String(e && e.message || e).slice(0, 160) }; }
                 r.ms = Date.now() - t0;
                 out.push(r);
@@ -115,7 +128,51 @@
             return out;
         }
 
-        window.__playbookCheck = { init, runBlock, ggb, cas, api };
+        // Norwegian (or other) command names. Run with the app in that language
+        // (LANG=nb_NO.UTF-8). pairs: [[local, english]]; samples: { english: [kind, line] }.
+        async function names(pairs, samples) {
+            if (!warmed) await init();
+            const a = g();
+            const setup = ['f(x) = x^3 - 3x', 'g(x) = x', 'h(x) = 1 / (x - 1)', 'pts = {(1, 2.1), (2, 3.9), (3, 6.2), (4, 7.8), (5, 10.1), (6, 11), (7, 11.5)}',
+                'A = (1, 0, 0)', 'B = (0, 1, 0)', 'C = (0, 0, 1)', 'P = (1, 2)', 'Q = (4, 6)', 'R = (0, 3)', 'data = {2, 4, 4, 5, 7, 9, 11}'];
+            const fresh = async () => { a.newConstruction(); for (const l of setup) await ggb(l); };
+            const swap = (line, en, local) => line.replace(new RegExp('\\b' + en + '\\(', 'g'), local + '(');
+            const out = [];
+            for (const [local, en] of pairs) {
+                const s = samples[en];
+                const r = { local, en, how: '', ok: false, why: '' };
+                if (!s) { r.why = 'no sample command'; out.push(r); continue; }
+                if (s[0] === 'ggb') {
+                    await fresh();
+                    const before = new Set(a.getAllObjectNames());
+                    await ggb('t1 = ' + s[1]);
+                    const made = a.getAllObjectNames().filter((n) => !before.has(n));
+                    const n = made.find((x) => /^t1/.test(x)) || made[0];
+                    let shown = '';
+                    try { shown = n ? a.getCommandString(n, true) : ''; } catch (e) { /* ignore */ }
+                    const m = /^([^\s(]+)\(/.exec(shown);
+                    r.how = 'shown as ' + (shown.slice(0, 50) || 'nothing');
+                    r.ok = !!m && m[1] === local;
+                    if (!r.ok) r.why = 'GeoGebra calls it ' + (m ? m[1] : '?');
+                } else {
+                    const want = (await cas(s[1])).out;
+                    const got = (await cas(swap(s[1], en, local))).out;
+                    r.how = 'cas ' + got.slice(0, 40);
+                    r.ok = got !== '' && got !== '?' && got === want;
+                    if (!r.ok) r.why = 'cas gave ' + got.slice(0, 40) + ', English ' + want.slice(0, 40);
+                }
+                // run_commands (evalCommand) must reject the local name when it differs
+                if (local !== en && s[0] === 'ggb') {
+                    await fresh();
+                    const rj = await ggb('t2 = ' + swap(s[1], en, local));
+                    r.rejected = !rj.ok;
+                }
+                out.push(r);
+            }
+            return out;
+        }
+
+        window.__playbookCheck = { init, runBlock, ggb, cas, api, names };
         return 'playbook-check: page runner installed';
     }
 
@@ -138,6 +195,7 @@
             else if (a === '--fill') o.fill = true;
             else if (a === '--dump') o.dump = path.resolve(argv[++i]);
             else if (a === '--list') o.list = true;
+            else if (a === '--names') o.names = true;
             else if (/^\d+$/.test(a)) o.port = +a;
         }
         return o;
@@ -160,9 +218,10 @@
             const cut = raw.search(/\s+→/);
             let cmd = (cut < 0 ? raw : raw.slice(0, cut)).trim();
             const note = cut < 0 ? '' : raw.slice(cut).replace(/^\s+→\s*/, '').trim();
-            let ch = cur.kind;
-            if (ch !== 'ggb' && /^ggb:\s/.test(cmd)) { ch = 'ggb'; cmd = cmd.replace(/^ggb:\s+/, ''); }
-            cur.lines.push({ n: i + 1, ch, cmd, note, cut });
+            let ch = cur.kind, setup = false;
+            if (/^ggb:\s/.test(cmd)) { ch = 'ggb'; setup = true; cmd = cmd.replace(/^ggb:\s+/, ''); }
+            else if (/^wait:\s*\d+$/.test(cmd)) { ch = 'wait'; cmd = cmd.replace(/^wait:\s*/, ''); }
+            cur.lines.push({ n: i + 1, ch, cmd, note, cut, setup });
         });
         return blocks.filter((b) => b.kind);
     }
@@ -170,7 +229,7 @@
     const norm = (s) => String(s).replace(/\s+/g, '');
     function judge(block, line, r) {
         const silent = /\(silent\)/.test(line.note);
-        const setup = block.kind !== 'ggb' && line.ch === 'ggb';
+        const setup = line.setup;
         if (r.timeout) return { status: 'FAIL', why: 'timeout' };
         if (block.trap && !setup) {
             const failed = !r.ok || r.undef > 0 || /^\?$|= \?$|^\{\?\}$/.test(r.out.trim()) || /(^|; )[^;]*= \?($|;)/.test(r.out);
@@ -209,13 +268,61 @@
         return { evaluate, close: () => ws.close() };
     }
 
+    // English command -> a sample that makes an object (ggb) or a CAS answer (cas), for --names.
+    const NAME_SAMPLES = {
+        Solve: ['ggb', 'Solve(x^2 = 4)'], NSolve: ['ggb', 'NSolve(x^2 = 2)'], Solutions: ['ggb', 'Solutions(x^2 = 4)'], NSolutions: ['cas', 'NSolutions(cos(x) = x, x = 1)'],
+        CSolve: ['cas', 'CSolve(x^2 + 1 = 0)'], Factor: ['ggb', 'Factor(x^2 - 1)'], Expand: ['ggb', 'Expand((x + 1)^2)'], Simplify: ['ggb', 'Simplify(x + x)'],
+        Substitute: ['cas', 'Substitute(x^2 + y, x, 3)'], Assume: ['cas', 'Assume(x > 0, Simplify(sqrt(x^2)))'], Numeric: ['cas', 'Numeric(pi, 5)'],
+        PartialFractions: ['cas', 'PartialFractions(1 / (x^2 - 1))'], CompleteSquare: ['ggb', 'CompleteSquare(x^2 - 2x)'], If: ['ggb', 'If(1 < 2, 5, 6)'],
+        Sequence: ['ggb', 'Sequence(k, k, 1, 3)'], Sum: ['ggb', 'Sum({1, 2, 3})'], Derivative: ['ggb', 'Derivative(f)'], Integral: ['ggb', 'Integral(f, 0, 1)'],
+        IntegralBetween: ['ggb', 'IntegralBetween(f, g, 0, 1)'], Limit: ['ggb', 'Limit(sin(x) / x, 0)'], LimitAbove: ['cas', 'LimitAbove(1 / x, 0)'], LimitBelow: ['cas', 'LimitBelow(1 / x, 0)'],
+        TaylorPolynomial: ['ggb', 'TaylorPolynomial(sin(x), 0, 3)'], ImplicitDerivative: ['cas', 'ImplicitDerivative(x^2 + y^2 - 25)'], SolveODE: ['ggb', 'SolveODE(x y, (0, 1))'],
+        SlopeField: ['ggb', 'SlopeField(x y)'], Extremum: ['ggb', 'Extremum(f)'], InflectionPoint: ['ggb', 'InflectionPoint(f)'], Root: ['ggb', 'Root(f)'], Roots: ['ggb', 'Roots(f, -3, 3)'],
+        Intersect: ['ggb', 'Intersect(f, g)'], Asymptote: ['ggb', 'Asymptote(h)'], Tangent: ['ggb', 'Tangent(1, f)'], Max: ['ggb', 'Max(f, -2, 0)'], Min: ['ggb', 'Min(f, 0, 2)'],
+        FitLine: ['ggb', 'FitLine(pts)'], FitPoly: ['ggb', 'FitPoly(pts, 2)'], FitGrowth: ['ggb', 'FitGrowth(pts)'], FitExp: ['ggb', 'FitExp(pts)'], FitPow: ['ggb', 'FitPow(pts)'],
+        FitLog: ['ggb', 'FitLog(pts)'], FitLogistic: ['ggb', 'FitLogistic(pts)'], FitSin: ['ggb', 'FitSin(pts)'], RSquare: ['ggb', 'RSquare(pts, FitLine(pts))'],
+        BinomialDist: ['ggb', 'BinomialDist(10, 0.5, 3, false)'], Normal: ['ggb', 'Normal(0, 1, 1)'], InverseNormal: ['ggb', 'InverseNormal(0, 1, 0.9)'], InverseBinomial: ['ggb', 'InverseBinomial(10, 0.5, 0.9)'],
+        HyperGeometric: ['ggb', 'HyperGeometric(20, 6, 5, 2, false)'], Poisson: ['ggb', 'Poisson(3, 2, false)'], BinomialCoefficient: ['cas', 'BinomialCoefficient(5, 2)'],
+        Mean: ['ggb', 'Mean(data)'], Median: ['ggb', 'Median(data)'], SD: ['ggb', 'SD(data)'], SampleSD: ['ggb', 'SampleSD(data)'], ZMeanTest: ['ggb', 'ZMeanTest(52, 8, 40, 50, ">")'],
+        ZProportionTest: ['ggb', 'ZProportionTest(0.56, 200, 0.5, ">")'], ZMeanEstimate: ['ggb', 'ZMeanEstimate(52, 8, 40, 0.95)'], ZProportionEstimate: ['ggb', 'ZProportionEstimate(0.56, 200, 0.95)'],
+        TTest: ['ggb', 'TTest(data, 5, "≠")'], Vector: ['ggb', 'Vector(A, B)'], Cross: ['cas', 'Cross((1, 2, 3), (4, 5, 6))'], Dot: ['ggb', 'Dot(Vector(A), Vector(B))'],
+        Line: ['ggb', 'Line(A, B)'], PerpendicularLine: ['ggb', 'PerpendicularLine(P, Line(Q, R))'], Plane: ['ggb', 'Plane(A, B, C)'], Sphere: ['ggb', 'Sphere(A, 2)'],
+        Distance: ['ggb', 'Distance(P, Q)'], Angle: ['ggb', 'Angle(P, R, Q)'], Midpoint: ['ggb', 'Midpoint(P, Q)'], Circle: ['ggb', 'Circle(P, 2)'], Polygon: ['ggb', 'Polygon(P, Q, R)'],
+        Point: ['ggb', 'Point(Circle(P, 2))'], Length: ['ggb', 'Length(Vector(P))'], Eigenvalues: ['cas', 'Eigenvalues({{2, 1}, {1, 2}})'],
+    };
+    // "- Topic: Løs = Solve, NLøs = NSolve, ..." lines under "## Norwegian command names" in norway.md
+    function namePairs() {
+        const text = fs.readFileSync(path.join(DIR, 'norway.md'), 'utf8');
+        const sec = (/## Norwegian command names\n([\s\S]*?)\n## /.exec(text) || [])[1] || '';
+        const pairs = [];
+        for (const line of sec.split('\n').filter((l) => l.startsWith('- '))) {
+            for (const m of line.matchAll(/([^\s,=:()]+) = ([A-Za-z]+)/g)) pairs.push([m[1], m[2]]);
+        }
+        return pairs;
+    }
+
+    async function checkNames(page) {
+        const pairs = namePairs();
+        const res = await page.evaluate(`window.__playbookCheck.names(${JSON.stringify(pairs)}, ${JSON.stringify(NAME_SAMPLES)})`, 30000 + 1500 * pairs.length);
+        if (!res.value) throw new Error('names check failed: ' + JSON.stringify(res).slice(0, 300));
+        let bad = 0, accepted = 0;
+        for (const r of res.value) {
+            if (!r.ok) bad++;
+            if (r.rejected === false) accepted++;
+            if (!r.ok || r.rejected === false) console.log(`${r.ok ? 'ok  ' : 'BAD '} ${r.local} = ${r.en}: ${r.why || r.how}${r.rejected === false ? ' (run_commands ACCEPTED the local name)' : ''}`);
+        }
+        const rejected = res.value.filter((r) => r.rejected === true).length;
+        console.log(`\n${pairs.length} names: ${pairs.length - bad} confirmed, ${bad} wrong; run_commands rejected ${rejected} local names and accepted ${accepted}`);
+        process.exitCode = bad ? 1 : 0;
+    }
+
     async function main() {
         const opt = parseArgs(process.argv.slice(2));
         let files = fs.readdirSync(DIR).filter((f) => f.endsWith('.md')).sort().map((f) => path.join(DIR, f));
         if (opt.only) files = files.filter((f) => opt.only.includes(path.basename(f, '.md')));
         files = files.concat(opt.files);
         const blocks = files.flatMap(parseFile);
-        const total = blocks.reduce((n, b) => n + b.lines.length, 0);
+        const total = blocks.reduce((n, b) => n + b.lines.filter((l) => l.ch !== 'wait').length, 0);
         if (opt.list) { console.log(`${files.length} files, ${blocks.length} blocks, ${total} commands`); return; }
 
         const page = await connect(opt.port);
@@ -223,6 +330,7 @@
         if (inst.value !== 'playbook-check: page runner installed') throw new Error('could not install the page runner: ' + JSON.stringify(inst));
         const ready = await page.evaluate('window.__playbookCheck.init()', 60000);
         console.log('app: ' + (ready.value || JSON.stringify(ready)));
+        if (opt.names) { await checkNames(page); page.close(); return; }
 
         const rows = []; const count = { PASS: 0, FAIL: 0, TRAP: 0, SILENT: 0 };
         const fills = new Map(); // file -> [{ n, text }]
@@ -230,9 +338,10 @@
         for (const b of blocks) {
             let res;
             if (dead >= 2) res = { timeout: true };
-            else res = await page.evaluate(`window.__playbookCheck.runBlock(${JSON.stringify({ lines: b.lines.map((l) => ({ ch: l.ch, cmd: l.cmd })) })})`, 15000 + 2500 * b.lines.length);
+            else res = await page.evaluate(`window.__playbookCheck.runBlock(${JSON.stringify({ lines: b.lines.map((l) => ({ ch: l.ch, cmd: l.cmd })) })})`, 15000 + 2500 * b.lines.length + b.lines.reduce((n, l) => n + (l.ch === 'wait' ? Math.min(5000, +l.cmd || 0) : 0), 0));
             if (res.timeout) dead++; else dead = 0;
             b.lines.forEach((l, i) => {
+                if (l.ch === 'wait') return;
                 const r = res.value ? res.value[i] : { ok: false, out: '', undef: 0, timeout: !!res.timeout, err: res.error || '' };
                 const j = judge(b, l, r);
                 count[j.status]++;
