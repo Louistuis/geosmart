@@ -249,4 +249,27 @@ Nd = D(Nz)
 z += 1 / (2 * Nd**2) + 1 / (2 * Nd**3) + 1 / (4 * Nd**4) - 1 / (12 * Nd**6) + 1 / (12 * Nd**8)
 out['hp-zeta3-30'] = trunc(z, 30)
 out['comb-motzkin'] = str(sum(comb(10, 2 * k) * comb(2 * k, k) // (k + 1) for k in range(6)))
+
+# ----- batch 7 -----
+hq = F(1, 10**12); sl = round(((2 + hq)**3 - 8) / hq); out['r1-tangent-expr'] = f"{sl}*x-{abs(8 - 2 * sl)}" if 8 - 2 * sl < 0 else f"{sl}*x+{8 - 2 * sl}"
+xr = D(2).ln() / (D(3).ln() - D(2).ln())
+out['r1-exp-eq'] = 'ln(2)/(ln(3)-ln(2))' if abs((xr + 1) * D(2).ln() - xr * D(3).ln()) < D('1e-60') else 'MISMATCH'
+nn = (399 - 3) // 4 + 1; out['r2-arith'] = str(nn * (3 + 399) // 2)
+out['r2-geom-series'] = S(F(5) / (1 - F(2, 3)))
+Mr = [[1, 2, 3], [4, 5, 6], [7, 8, 9]]
+out['la-rank'] = '2' if det3(Mr) == 0 and det2([[1, 2], [4, 5]]) != 0 else 'MISMATCH'
+out['prob-distinct4'] = S(F(sum(1 for t in product(range(10), repeat=4) if len(set(t)) == 4), 10**4))
+tf = F(-(3*3 + 4*4 - 5), 25); fx, fy = 3 + 3*tf, 4 + 4*tf; dd2 = (fx - 3)**2 + (fy - 4)**2
+out['geo-point-line'] = S(F(math.isqrt(dd2.numerator), math.isqrt(dd2.denominator)))
+cx_, cy_, cz_ = 1, -2, 3  # gradient of x^2+y^2+z^2-2x+4y-6z is zero here
+out['3d-sphere'] = str(math.isqrt(2 + cx_**2 + cy_**2 + cz_**2))
+out['comb-anagram'] = str(len(set(permutations('GEOGEBRA'))))
+lc = 1
+for pp in [p for p in range(2, 31) if all(p % q for q in range(2, p))]:
+    q = pp
+    while q * pp <= 30: q *= pp
+    lc *= q
+out['nt-lcm30'] = str(lc)
+fq = lambda x: 2 * x - x * x
+out['calc-area'] = S((F(2) - 0) / 6 * (fq(F(0)) + 4 * fq(F(1)) + fq(F(2))))
 print(json.dumps(out, indent=1))

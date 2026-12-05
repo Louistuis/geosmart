@@ -153,4 +153,17 @@ out['nt-digitsum-3pow'] = String([...(3n ** 500n).toString()].reduce((s, c) => s
   let n = 10001; for (; ; n += 2) { if (isPrime(n)) continue; let ok = true; for (let a = 2; a < n && ok; a++) if (g(a, n) === 1 && modpow(BigInt(a), BigInt(n - 1), BigInt(n)) !== 1n) ok = false; if (ok) break; } out['nt-carmichael'] = String(n); }
 { let s = 0n; for (let n = 1n; n <= 120n; n++) { const t = ONE / (n ** 3n * binom(2n * n, n)); s += n % 2n ? t : -t; } out['hp-zeta3-30'] = fixedStr((5n * s) / 2n, P, 30); }
 { const M = [1n, 1n]; for (let n = 2; n <= 10; n++) { let v = M[n - 1]; for (let k = 0; k <= n - 2; k++) v += M[k] * M[n - 2 - k]; M.push(v); } out['comb-motzkin'] = M[10].toString(); }
+
+// ----- batch 7 -----
+{ const m = 3n * 2n * 2n, b = 8n - m * 2n; out['r1-tangent-expr'] = `${m}*x${b < 0n ? '-' : '+'}${b < 0n ? -b : b}`; }
+{ let lo = 0, hi = 5; const g = (x) => (x + 1) * Math.log(2) - x * Math.log(3); for (let i = 0; i < 200; i++) { const m = (lo + hi) / 2; if (g(lo) * g(m) <= 0) hi = m; else lo = m; } out['r1-exp-eq'] = Math.abs(lo - Math.log(2) / (Math.log(3) - Math.log(2))) < 1e-12 ? 'ln(2)/(ln(3)-ln(2))' : 'MISMATCH'; }
+{ let s = 0n; for (let k = 3n; k <= 399n; k += 4n) s += k; out['r2-arith'] = s.toString(); }
+{ let s = R(0n), t = R(5n); for (let n = 0; n < 300; n++) { s = add(s, t); t = mul(t, R(2n, 3n)); } const gap = sub(R(15n), s); out['r2-geom-series'] = gap[0] > 0n && gap[0] * 10n ** 40n < gap[1] ? '15' : 'MISMATCH'; }
+{ const A = [[1, 2, 3], [4, 5, 6], [7, 8, 9]].map((r) => r.map((v) => R(BigInt(v)))); let rank = 0; for (let c = 0; c < 3 && rank < 3; c++) { let p = rank; while (p < 3 && A[p][c][0] === 0n) p++; if (p === 3) continue; [A[p], A[rank]] = [A[rank], A[p]]; for (let r = rank + 1; r < 3; r++) { const f = div(A[r][c], A[rank][c]); A[r] = A[r].map((v, k) => sub(v, mul(f, A[rank][k]))); } rank++; } out['la-rank'] = String(rank); }
+out['prob-distinct4'] = S(R(10n * 9n * 8n * 7n, 10n ** 4n));
+{ const n = 3n * 3n + 4n * 4n - 5n; out['geo-point-line'] = S(R(n < 0n ? -n : n, isqrt(9n + 16n))); }
+{ const r2 = 1n + 4n + 9n + 2n; out['3d-sphere'] = isqrt(r2).toString(); }
+out['comb-anagram'] = (fact(8) / (fact(2) * fact(2))).toString();
+{ const g = (a, b) => { while (b) [a, b] = [b, a % b]; return a; }; let l = 1n; for (let k = 1n; k <= 30n; k++) l = (l * k) / g(l, k); out['nt-lcm30'] = l.toString(); }
+{ const P3 = (x) => sub(mul(R(1n), mul(x, x)), div(mul(x, mul(x, x)), R(3n))); out['calc-area'] = S(sub(P3(R(2n)), P3(R(0n)))); }
 console.log(JSON.stringify(out, null, 1));
