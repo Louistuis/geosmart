@@ -122,4 +122,17 @@ out['r2-binom'] = S(R(binom(10n, 3n) * 3n ** 7n, 4n ** 10n));
 { const f = (x) => (x === 0 ? 1 : Math.log1p(x) / x); const n = 2000, h = 1 / n; let s = f(0) + f(1); for (let i = 1; i < n; i++) s += (i % 2 ? 4 : 2) * f(i * h); out['int-log1p'] = Math.abs((s * h) / 3 - Math.PI ** 2 / 12) < 1e-12 ? 'pi^2/12' : 'MISMATCH'; }
 { const u = [-1n, 2n, 0n], v = [-1n, 0n, 3n]; const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; const d = n[0] * 1n; const nn = n.reduce((a, b) => a + b * b, 0n); const q = R(d * d, nn); out['r2-plane-origin'] = S(R(isqrt(q[0]), isqrt(q[1]))); }
 { const N = 10000000; const comp = new Uint8Array(N >> 1); let c = 1; for (let i = 3; i * i < N; i += 2) if (!comp[i >> 1]) for (let j = i * i; j < N; j += 2 * i) comp[j >> 1] = 1; for (let i = 3; i < N; i += 2) if (!comp[i >> 1]) c++; out['nt-pi-1e7'] = String(c); }
+
+// ----- batch 4 -----
+{ const M = 10n ** 12n; const fd = (n) => { if (n === 0n) return [0n, 1n]; const [a, b] = fd(n >> 1n); const c = (a * ((2n * b - a + M) % M)) % M, d = (a * a + b * b) % M; return n & 1n ? [d, (c + d) % M] : [c, d]; }; out['nt-fib-1e15'] = fd(10n ** 15n)[0].toString().padStart(12, '0'); }
+{ const A = [[4, 1, 0], [1, 4, 1], [0, 1, 4]]; const det = (l) => { const m = A.map((r, i) => r.map((v, j) => v - (i === j ? l : 0))); return m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]); };
+  out['la-eigen3'] = [4 - Math.SQRT2, 4, 4 + Math.SQRT2].every((l) => Math.abs(det(l)) < 1e-12) ? ['4-sqrt(2)', '4', '4+sqrt(2)'] : 'MISMATCH'; }
+{ let e = R(0n); for (let k = 1n; k <= 6n; k++) e = add(e, R(6n, k)); out['prob-coupon'] = S(e); }
+out['hp-ln2-40'] = fixedStr(lnFixed([2n, 1n]), P, 40);
+{ const St = [[1n]]; for (let n = 1; n <= 10; n++) { St[n] = []; for (let k = 0; k <= n; k++) St[n][k] = (k === 0 ? 0n : (St[n - 1][k - 1] ?? 0n)) + BigInt(k) * (St[n - 1][k] ?? 0n); } out['comb-stirling'] = St[10][4].toString(); }
+{ const a = 5, b = 6, c = 7, s2 = (a + b + c) / 2; const A = Math.sqrt(s2 * (s2 - a) * (s2 - b) * (s2 - c)); out['geo-heron'] = Math.abs(A - 6 * Math.sqrt(6)) < 1e-12 ? '6*sqrt(6)' : 'MISMATCH'; }
+{ let x = 0, y = 1, v = 2; const n = 2000, h = Math.PI / 4 / n; const f = (y) => -4 * y; for (let i = 0; i < n; i++) { const k1y = v, k1v = f(y), k2y = v + h * k1v / 2, k2v = f(y + h * k1y / 2), k3y = v + h * k2v / 2, k3v = f(y + h * k2y / 2), k4y = v + h * k3v, k4v = f(y + h * k3y); y += h * (k1y + 2 * k2y + 2 * k3y + k4y) / 6; v += h * (k1v + 2 * k2v + 2 * k3v + k4v) / 6; } out['ode-second'] = Math.abs(y - 1) < 1e-10 ? '1' : 'MISMATCH ' + y; }
+{ let s = 0; for (let n = 0; n < 60; n++) s += (-1) ** n / (3 ** n * (2 * n + 1)); out['series-arctan'] = Math.abs(s - Math.sqrt(3) * Math.PI / 6) < 1e-14 ? 'sqrt(3)*pi/6' : 'MISMATCH'; }
+out['conic-hyperbola'] = (2n * isqrt(16n + 9n)).toString();
+{ let a = 2n ** 120n - 1n, b = 2n ** 84n - 1n; while (b) [a, b] = [b, a % b]; out['nt-gcd-mersenne'] = a.toString(); }
 console.log(JSON.stringify(out, null, 1));

@@ -173,4 +173,38 @@ N = 10**7; sv = bytearray([1]) * N; sv[0] = sv[1] = 0
 for i in range(2, int(N**0.5) + 1):
     if sv[i]: sv[i*i::i] = bytearray(len(sv[i*i::i]))
 out['nt-pi-1e7'] = str(sum(sv))
+
+# ----- batch 4 -----
+Mod = 10**12
+def mm(X, Y): return [[(X[0][0]*Y[0][0] + X[0][1]*Y[1][0]) % Mod, (X[0][0]*Y[0][1] + X[0][1]*Y[1][1]) % Mod], [(X[1][0]*Y[0][0] + X[1][1]*Y[1][0]) % Mod, (X[1][0]*Y[0][1] + X[1][1]*Y[1][1]) % Mod]]
+Rm, Bm, e = [[1, 0], [0, 1]], [[1, 1], [1, 0]], 10**15
+while e:
+    if e & 1: Rm = mm(Rm, Bm)
+    Bm = mm(Bm, Bm); e >>= 1
+out['nt-fib-1e15'] = str(Rm[0][1]).zfill(12)
+# la-eigen3: det(A - l I) exactly in Q(sqrt2), l = 4 + b sqrt2
+def qm(p, q): return (p[0]*q[0] + 2*p[1]*q[1], p[0]*q[1] + p[1]*q[0])
+def qs(p, q): return (p[0] - q[0], p[1] - q[1])
+def chk(l):
+    d = qs((F(4), F(0)), l)  # 4 - l
+    # det of tridiagonal [[d,1,0],[1,d,1],[0,1,d]] = d^3 - 2d
+    return qs(qm(qm(d, d), d), qm((F(2), F(0)), d)) == (0, 0)
+out['la-eigen3'] = ['4-sqrt(2)', '4', '4+sqrt(2)'] if all(chk(l) for l in ((F(4), F(-1)), (F(4), F(0)), (F(4), F(1)))) else 'MISMATCH'
+# prob-coupon: expected steps E_k from k seen faces, E_k = 1 + (k/6) E_k + (1-k/6) E_{k+1}
+E = F(0)
+for k in range(5, -1, -1): E = (1 + (1 - F(k, 6)) * E) / (1 - F(k, 6))
+out['prob-coupon'] = S(E)
+out['hp-ln2-40'] = trunc(D(2).ln(), 40)
+out['comb-stirling'] = str(sum((-1)**j * comb(4, j) * (4 - j)**10 for j in range(5)) // factorial(4))
+out['geo-heron'] = '6*sqrt(6)' if F(9 * 4 * 3 * 2) == 36 * 6 else 'MISMATCH'
+# ode-second: exact Taylor coefficients of y'' = -4y, y(0)=1, y'(0)=2, at x = pi/4 (Decimal)
+cf = [F(1), F(2)]
+for k in range(60): cf.append(-4 * cf[k] / ((k + 1) * (k + 2)))
+pi_d = (a_ + b_)**2 / (4 * t_); xq = pi_d / 4
+val = sum(D(c.numerator) / D(c.denominator) * xq**k for k, c in enumerate(cf))
+out['ode-second'] = '1' if abs(val - 1) < D('1e-40') else 'MISMATCH'
+sa = sum(D(-1)**n / (D(3)**n * (2*n + 1)) for n in range(150))
+out['series-arctan'] = 'sqrt(3)*pi/6' if abs(sa - D(3).sqrt() * pi_d / 6) < D('1e-60') else 'MISMATCH'
+out['conic-hyperbola'] = str(2 * math.isqrt(16 + 9))
+out['nt-gcd-mersenne'] = str(2**math.gcd(120, 84) - 1)
 print(json.dumps(out, indent=1))

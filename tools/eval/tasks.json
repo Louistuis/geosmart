@@ -44,5 +44,15 @@
  {"id":"comb-domino","area":"combinatorics","level":2,"prompt":"In how many ways can a 2 × 12 board be tiled with 1 × 2 dominoes?","answer":"233","check":{"type":"exact"},"source":"original","verified":true},
  {"id":"int-log1p","area":"integrals","level":4,"prompt":"Find the exact value of the integral of ln(1+x)/x from 0 to 1.","answer":"pi^2/12","check":{"type":"closed"},"source":"original","verified":true},
  {"id":"r2-plane-origin","area":"3D geometry","level":2,"prompt":"Et plan går gjennom punktene (1,0,0), (0,2,0) og (0,0,3). Finn avstanden fra origo til planet.","answer":"6/7","check":{"type":"exact"},"source":"original","verified":true},
- {"id":"nt-pi-1e7","area":"number theory","level":5,"prompt":"How many primes are there below 10^7?","answer":"664579","check":{"type":"exact"},"source":"original","verified":true}
+ {"id":"nt-pi-1e7","area":"number theory","level":5,"prompt":"How many primes are there below 10^7?","answer":"664579","check":{"type":"exact"},"source":"original","verified":true},
+ {"id":"nt-fib-1e15","area":"number theory","level":5,"prompt":"Let F(0)=0, F(1)=1, F(n)=F(n-1)+F(n-2). What are the last 12 digits of F(10^15)?","answer":"299560546875","check":{"type":"exact"},"source":"original","verified":true},
+ {"id":"la-eigen3","area":"linear algebra","level":3,"prompt":"Find all eigenvalues of the matrix with rows (4, 1, 0), (1, 4, 1), (0, 1, 4), exactly.","answer":["4-sqrt(2)","4","4+sqrt(2)"],"check":{"type":"set","kind":"closed"},"source":"original","verified":true},
+ {"id":"prob-coupon","area":"probability","level":3,"prompt":"Du kaster en terning til du har sett alle seks øyne minst én gang. Hva er forventet antall kast? Gi svaret som brøk.","answer":"147/10","check":{"type":"exact"},"source":"original","verified":true},
+ {"id":"hp-ln2-40","area":"high precision","level":3,"prompt":"Give ln 2 with 40 correct decimals.","answer":"0.6931471805599453094172321214581765680755","check":{"type":"numeric","digits":40},"source":"original","verified":true},
+ {"id":"comb-stirling","area":"combinatorics","level":3,"prompt":"In how many ways can a set of 10 people be split into 4 non-empty unlabelled groups?","answer":"34105","check":{"type":"exact"},"source":"original","verified":true},
+ {"id":"geo-heron","area":"geometry","level":2,"prompt":"En trekant har sider 5, 6 og 7. Finn det eksakte arealet.","answer":"6*sqrt(6)","check":{"type":"closed"},"source":"original","verified":true},
+ {"id":"ode-second","area":"ODE","level":3,"prompt":"Solve y'' + 4y = 0 with y(0) = 1 and y'(0) = 2. What is y(π/4)?","answer":"1","check":{"type":"exact"},"source":"original","verified":true},
+ {"id":"series-arctan","area":"series","level":4,"prompt":"Find the exact value of the sum over n ≥ 0 of (-1)^n / (3^n (2n+1)).","answer":"sqrt(3)*pi/6","check":{"type":"closed"},"source":"original","verified":true},
+ {"id":"conic-hyperbola","area":"conics","level":1,"prompt":"Hva er avstanden mellom brennpunktene til hyperbelen x^2/16 - y^2/9 = 1?","answer":"10","check":{"type":"exact"},"source":"original","verified":true},
+ {"id":"nt-gcd-mersenne","area":"number theory","level":3,"prompt":"Compute gcd(2^120 - 1, 2^84 - 1).","answer":"4095","check":{"type":"exact"},"source":"original","verified":true}
 ]
