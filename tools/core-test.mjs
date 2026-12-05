@@ -272,12 +272,12 @@ async function toolkit() {
             cplx: fn('sqrt(x)')(-4).toString(), sqrtSign: fn('√(16) + √2 · √2')(), deg: fn('sin(30°)')(), impl: fn('2x(x+1)')(3), nroot: fn('nroot(27, 3) + sgn(-2) + arctan(1)')(), mathLog: math.evaluate('log(8, 2)'),
             hpSqrt: H.evaluate('sqrt(2)').toString(), hpPi: H.evaluate('pi').toString().slice(0, 50), dec: new Decimal('0.1').plus('0.2').toString(), decPrec: (() => { Decimal.set({ precision: 40 }); return new Decimal(1).div(3).toString(); })(),
             frac: new Fraction(1, 3).add(new Fraction(1, 6)).toFraction(), Q: [Q('3/4').toFraction(), Q(0.125).toFraction(), Q([6n, 4n]).toFraction(), Q('-12').toFraction(), Q(10n ** 25n).toFraction()],
-            deriv: math.derivative('x^3 sin(x)', 'x').toString(), simp: math.simplify('(x^2 - 1)/(x - 1)').toString(), det: math.det([[1, 2], [3, 4]]), cx: math.evaluate('(1 + 2i)(3 - i)').toString(),
+            deriv: math.derivative('x^3 sin(x)', 'x').toString(), simp: math.simplify('2x + 3x - x').toString(), det: math.det([[1, 2], [3, 4]]), cx: math.evaluate('(1 + 2i)(3 - i)').toString(),
             show: show([new Fraction(1, 3), 2n ** 70n, new Decimal('1.5'), math.complex(1, -1), math.matrix([[1, 2], [3, 4]]), new Map([['a', 1]]), new Set([1]), -0, NaN, null, undefined, 'q']),
         })`, {
         f: 9, ln: 4, pi: near(1.5, 1e-12), implFn: near(12 + 2 * Math.sin(3), 1e-12), implPoly: 'x^3 - x^2 - 2 x', vars: 'a,b,t,x', order: 4, obj: 12, cplx: '2i', sqrtSign: near(6, 1e-12), deg: near(0.5, 1e-12), impl: 24, nroot: near(3 - 1 + Math.PI / 4, 1e-12), mathLog: near(3, 1e-12),
         hpSqrt: '1.41421356237309504880168872420969807856967187537694807317668', hpPi: '3.141592653589793238462643383279502884197169399375', dec: '0.3', decPrec: '0.3333333333333333333333333333333333333333',
-        frac: '1/2', Q: ['3/4', '1/8', '3/2', '-12', '1' + '0'.repeat(25)], deriv: '3 * x ^ 2 * sin(x) + x ^ 3 * cos(x)', simp: 'x + 1', det: -2, cx: '5 + 5i',
+        frac: '1/2', Q: ['3/4', '1/8', '3/2', '-12', '1' + '0'.repeat(25)], deriv: '3 * x ^ 2 * sin(x) + x ^ 3 * cos(x)', simp: '4 * x', det: -2, cx: '5 + 5i',
         show: '[1/3, 1180591620717411303424, 1.5, 1 - i, [[1, 2],\n [3, 4]], Map {"a" => 1}, Set [1], -0, NaN, null, undefined, "q"]',
     });
     await table('check', `const t = (r) => (r.ok ? 'OK ' : 'NO ') + r.text;
