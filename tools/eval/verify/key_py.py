@@ -136,4 +136,41 @@ det_ = a11 * a22 - a12 * a12
 t = F(b1 * a22 - a12 * b2, det_); s_ = F(a11 * b2 - a12 * b1, det_)
 v = [w[i] + t * d1[i] - s_ * d2[i] for i in range(3)]
 out['3d-skew'] = 'sqrt(3)/3' if sum(c * c for c in v) == F(1, 3) else 'MISMATCH ' + str(sum(c * c for c in v))
+
+# ----- batch 3 -----
+key = lambda t: t * math.sin(t) + math.cos(t)
+def simpson(fn, a, b, n=2000):
+    h = (b - a) / n
+    return (fn(a) + fn(b) + sum((4 if i % 2 else 2) * fn(a + i * h) for i in range(1, n))) * h / 3
+ok = all(abs(simpson(lambda x: x * math.cos(x), 0.5, t) - (key(t) - key(0.5))) < 1e-10 for t in (1.0, 2.2, 3.7))
+out['r2-antideriv'] = 'x*sin(x)+cos(x)' if ok else 'MISMATCH'
+# r1-quad-closed: exact arithmetic in Q(sqrt 2), pairs (a, b) = a + b sqrt2
+def qmul(p, q): return (p[0]*q[0] + 2*p[1]*q[1], p[0]*q[1] + p[1]*q[0])
+ok = all(qmul(r, r)[0] - 2*r[0] - 1 == 0 and qmul(r, r)[1] - 2*r[1] == 0 for r in ((F(1), F(-1)), (F(1), F(1))))
+out['r1-quad-closed'] = ['1-sqrt(2)', '1+sqrt(2)'] if ok else 'MISMATCH'
+# r2-binom: distribution by repeated convolution
+dist = [F(1)]
+for _ in range(10):
+    nd = [F(0)] * (len(dist) + 1)
+    for k, pk in enumerate(dist): nd[k] += pk * F(3, 4); nd[k + 1] += pk * F(1, 4)
+    dist = nd
+out['r2-binom'] = S(dist[3])
+# locus-apollonius: points on the x-axis with |x| = 2|x-3| are x = 2 and x = 6, a diameter
+out['locus-apollonius'] = [S(F(2 + 6, 2)), '0', S(F(6 - 2, 2))]
+out['hp-cbrt10-32'] = trunc(D(10) ** (D(1) / 3), 32)
+lim = 10**6 + 1; sv = bytearray([1]) * lim; sv[0] = sv[1] = 0
+for i in range(2, int(lim**0.5) + 1):
+    if sv[i]: sv[i*i::i] = bytearray(len(sv[i*i::i]))
+ps = [i for i in range(lim) if sv[i]]
+n = 10**12 + 1
+while any(n % p == 0 for p in ps if p * p <= n): n += 1
+out['nt-next-prime'] = str(n)
+out['comb-domino'] = str(sum(comb(12 - k, k) for k in range(7)))
+out['int-log1p'] = 'pi^2/12' if abs(sum((-1)**(k + 1) / k**2 for k in range(1, 200001)) - math.pi**2 / 12) < 1e-9 else 'MISMATCH'
+# r2-plane-origin: intercept form x/1 + y/2 + z/3 = 1, distance 1/sqrt(1 + 1/4 + 1/9)
+q = 1 / (F(1) + F(1, 4) + F(1, 9)); out['r2-plane-origin'] = S(F(math.isqrt(q.numerator), math.isqrt(q.denominator)))
+N = 10**7; sv = bytearray([1]) * N; sv[0] = sv[1] = 0
+for i in range(2, int(N**0.5) + 1):
+    if sv[i]: sv[i*i::i] = bytearray(len(sv[i*i::i]))
+out['nt-pi-1e7'] = str(sum(sv))
 print(json.dumps(out, indent=1))

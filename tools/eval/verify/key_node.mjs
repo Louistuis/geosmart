@@ -108,4 +108,18 @@ out['prob-flush'] = S(R(4n * binom(13n, 5n), binom(52n, 5n)));
 { const P = [[0n, 0n], [6n, 0n], [0n, 8n]], w = [10n, 8n, 6n]; const W = w.reduce((a, b) => a + b); out['geo-incentre'] = [0, 1].map((k) => S(R(P.reduce((s, p, i) => s + w[i] * p[k], 0n), W))); }
 // 3d-skew: (1,0,0)+t(1,1,0) and (0,1,3)+s(0,1,1): |(P2-P1).(d1 x d2)|^2/|d1 x d2|^2
 { const d1 = [1n, 1n, 0n], d2 = [0n, 1n, 1n], w = [-1n, 1n, 3n]; const n = [d1[1] * d2[2] - d1[2] * d2[1], d1[2] * d2[0] - d1[0] * d2[2], d1[0] * d2[1] - d1[1] * d2[0]]; const dot = n.reduce((s, v, i) => s + v * w[i], 0n); const d2sq = R(dot * dot, n.reduce((s, v) => s + v * v, 0n)); out['3d-skew'] = S(d2sq) === '1/3' ? 'sqrt(3)/3' : 'MISMATCH ' + S(d2sq); }
+
+// ----- batch 3 -----
+{ const k = (x) => x * Math.sin(x) + Math.cos(x); let err = 0; for (const x of [0.3, 1.1, 2.4, 4.0]) { const h = 1e-5; err = Math.max(err, Math.abs((k(x + h) - k(x - h)) / (2 * h) - x * Math.cos(x))); } out['r2-antideriv'] = err < 1e-6 ? 'x*sin(x)+cos(x)' : 'MISMATCH'; }
+{ const r = [1 - Math.SQRT2, 1 + Math.SQRT2]; out['r1-quad-closed'] = r.every((x) => Math.abs(x * x - 2 * x - 1) < 1e-12) ? ['1-sqrt(2)', '1+sqrt(2)'] : 'MISMATCH'; }
+out['r2-binom'] = S(R(binom(10n, 3n) * 3n ** 7n, 4n ** 10n));
+{ // |PA|^2 = 4|PB|^2 -> 3x^2+3y^2-24x+36=0 -> centre (4,0), r^2 = 16-12
+  const cx = R(24n, 6n), r2 = sub(mul(cx, cx), R(12n)); out['locus-apollonius'] = [S(cx), '0', S(R(isqrt(r2[0]), isqrt(r2[1])))]; }
+{ const N = 10n * 10n ** 96n; let x = 10n ** 33n; for (let i = 0; i < 200; i++) x = (2n * x + N / (x * x)) / 3n; while (x * x * x > N) x--; while ((x + 1n) ** 3n <= N) x++; out['hp-cbrt10-32'] = fixedStr(x, 32, 32); }
+{ const mr = (n) => { if (n % 2n === 0n) return false; let d = n - 1n, s = 0n; while (d % 2n === 0n) { d /= 2n; s++; } for (const a of [2n, 3n, 5n, 7n, 11n, 13n, 17n, 19n, 23n, 29n, 31n, 37n]) { let x = modpow(a, d, n); if (x === 1n || x === n - 1n) continue; let ok = false; for (let r = 1n; r < s; r++) { x = (x * x) % n; if (x === n - 1n) { ok = true; break; } } if (!ok) return false; } return true; };
+  let n = 10n ** 12n + 1n; while (!mr(n)) n++; out['nt-next-prime'] = n.toString(); }
+{ const t = [1n, 1n]; for (let n = 2; n <= 12; n++) t.push(t[n - 1] + t[n - 2]); out['comb-domino'] = t[12].toString(); }
+{ const f = (x) => (x === 0 ? 1 : Math.log1p(x) / x); const n = 2000, h = 1 / n; let s = f(0) + f(1); for (let i = 1; i < n; i++) s += (i % 2 ? 4 : 2) * f(i * h); out['int-log1p'] = Math.abs((s * h) / 3 - Math.PI ** 2 / 12) < 1e-12 ? 'pi^2/12' : 'MISMATCH'; }
+{ const u = [-1n, 2n, 0n], v = [-1n, 0n, 3n]; const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; const d = n[0] * 1n; const nn = n.reduce((a, b) => a + b * b, 0n); const q = R(d * d, nn); out['r2-plane-origin'] = S(R(isqrt(q[0]), isqrt(q[1]))); }
+{ const N = 10000000; const comp = new Uint8Array(N >> 1); let c = 1; for (let i = 3; i * i < N; i += 2) if (!comp[i >> 1]) for (let j = i * i; j < N; j += 2 * i) comp[j >> 1] = 1; for (let i = 3; i < N; i += 2) if (!comp[i >> 1]) c++; out['nt-pi-1e7'] = String(c); }
 console.log(JSON.stringify(out, null, 1));
