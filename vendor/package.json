@@ -1,6 +1,6 @@
 {
   "name": "geosmart-vendor",
-  "version": "2.0.2",
+  "version": "3.0.0",
   "private": true,
   "description": "Runtime dependencies copied into GeoGebra by patch.sh",
   "license": "MIT",

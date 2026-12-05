@@ -255,12 +255,25 @@
         }
     }
     // Scratch work that must leave the construction untouched; says so if it did not.
+    // What a read-only call must not change: the objects, their definitions and the
+    // values of free objects. View settings, layout and the values of a running
+    // animation are left out, so background changes are not blamed on the tool.
+    const consPart = (xml) => { const m = /<construction\b[\s\S]*<\/construction>/.exec(String(xml)); return xmlNoConst(m ? m[0] : xml); };
+    function consSig() {
+        const g = api();
+        const moving = safe(() => g.isAnimationRunning(), false);
+        const names = safe(() => g.getAllObjectNames(), []).filter((n) => !isCasConst(n)).sort();
+        if (names.length > 600) return null; // too big to compare one by one; the XML check decides
+        return JSON.stringify(names.map((n) => [n, safe(() => g.getObjectType(n), ''), safe(() => g.getCommandString(n, false), ''),
+            !moving && safe(() => g.isIndependent(n), false) ? safe(() => g.getValueString(n, false), '') : '']));
+    }
     async function readOnly(fn) {
         const g = api();
-        const xml0 = xmlNoConst(g.getXML());
+        const xml0 = consPart(g.getXML());
+        const sig0 = consSig();
         const r = await scratch(fn);
         safe(cleanJunk);
-        if (r && r.ok && xmlNoConst(g.getXML()) !== xml0) {
+        if (r && r.ok && consPart(g.getXML()) !== xml0 && (sig0 == null || consSig() !== sig0)) {
             r.edited = true;
             r.warning = 'The construction changed during this read-only call (a command had a side effect). Undo covers it.';
         }

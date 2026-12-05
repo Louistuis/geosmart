@@ -38,7 +38,7 @@ const htmlFiles = (dir) => fs.readdirSync(dir).filter((f) => f.endsWith('.html')
 //   - math.js: only lib/browser/math.js, which compute.js reads as text.
 //     It has its dependencies built in, so they ship as license files only.
 const LICENSE = /^(licen[cs]e|notice|copying|unlicense)/i;
-const NOT_RUNTIME = /(\.d\.[cm]?ts|\.[cm]?ts|\.map|\.md|\.markdown)$/i;
+const NOT_RUNTIME = /(\.d\.[cm]?ts|\.[cm]?ts|\.map|\.md|\.markdown|\.test\.[cm]?js|\.spec\.[cm]?js)$/i;
 function vendorFiles(NM, withKatex) {
     const files = new Set();
     const missing = [];
@@ -83,7 +83,7 @@ function vendorFiles(NM, withKatex) {
         const walk = (d) => {
             for (const e of fs.readdirSync(d, { withFileTypes: true })) {
                 const p = path.join(d, e.name);
-                if (e.isDirectory()) { if (e.name !== 'node_modules') walk(p); continue; }
+                if (e.isDirectory()) { if (!/^(node_modules|\.github|test|tests|__tests__)$/.test(e.name)) walk(p); continue; }
                 if (!e.isFile()) continue;
                 if (LICENSE.test(e.name)) { files.add(rel(p)); continue; }
                 if (NOT_RUNTIME.test(e.name)) continue;

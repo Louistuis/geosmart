@@ -1,5 +1,6 @@
 // Claude through the Anthropic API (official SDK), the user's own API key.
 'use strict';
+const { looksLikeHtml, HTML_ANSWER } = require('./sse.js');
 const path = require('path');
 
 const MODELS = {
@@ -125,6 +126,8 @@ module.exports = {
 
     friendlyError(e) {
         const A = sdk();
+        if (e && looksLikeHtml(e.message)) return HTML_ANSWER;
+        if (e && e.status === 529) return 'Claude is overloaded right now. Try again in a minute.';
         if (e instanceof A.AuthenticationError) return 'Your Claude API key was rejected. Open AI Settings and paste a valid key.';
         if (e instanceof A.PermissionDeniedError) return 'This API key is not allowed to use that model.';
         if (e instanceof A.RateLimitError) return 'Rate limited by the Claude API. Wait a moment and try again.';

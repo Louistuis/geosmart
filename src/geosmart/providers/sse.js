@@ -10,11 +10,15 @@ async function postStream(url, headers, body, signal) {
     if (!res.ok) throw await httpError(res);
     return res;
 }
+// A web page instead of an API answer: a network login page (school or hotel Wi-Fi) or a proxy.
+const HTML_ANSWER = 'The network answered with a web page instead of the AI service. A Wi-Fi login page or a proxy may be in the way: open a browser, sign in to the network, then try again.';
+const looksLikeHtml = (s) => /<\s*(!doctype|html|head|body|title)\b/i.test(String(s || ''));
 async function httpError(res) {
     let text = '';
     try { text = await res.text(); } catch (e) { /* ignore */ }
     let msg = text;
     try { const j = JSON.parse(text); msg = (j.error && (j.error.message || j.error.status)) || j.message || text; } catch (e) { /* not JSON */ }
+    if (looksLikeHtml(msg)) msg = HTML_ANSWER;
     const err = new ProviderError(res.status, String(msg || res.statusText).slice(0, 400), text);
     err.headers = res.headers; // Retry-After for retry.js
     return err;
@@ -41,6 +45,7 @@ async function* sseEvents(res) {
 }
 // Error text shared by the key-based providers.
 function commonError(e, name, keyName) {
+    if (e && (looksLikeHtml(e.body) || e.message === HTML_ANSWER)) return HTML_ANSWER;
     if (!(e instanceof ProviderError)) {
         if (e && /fetch failed|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|network/i.test(String(e.message || e))) return `Could not reach ${name}. Check your internet connection.`;
         return null;
@@ -51,4 +56,4 @@ function commonError(e, name, keyName) {
     return `${name} rejected the request: ${e.message}`;
 }
 
-module.exports = { ProviderError, postStream, httpError, sseEvents, commonError };
+module.exports = { ProviderError, postStream, httpError, sseEvents, commonError, looksLikeHtml, HTML_ANSWER };

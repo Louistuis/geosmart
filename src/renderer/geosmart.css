@@ -625,3 +625,8 @@ section > .gs-key-status + .gs-key-row { margin-top: 10px; }
     .gs-tool.running .gs-tool-ic, .gs-steps.live .gs-steps-ic, .gs-plan.live .gs-plan-item.active .gs-plan-mark, .gs-btn.gs-chatgpt-btn.waiting svg { animation: none; }
     .gs-panel, .gs-panel.open, .gs-fold, .gs-plan-bar i, .gs-jump { transition-duration: 1ms; }
 }
+
+/* Long unbroken text (URLs, long numbers) wraps inside cards instead of widening the thread. */
+:is(.gs-result-body, .gs-result-foot, .gs-verify, .gs-card, .gs-steps) { overflow-wrap: anywhere; min-width: 0; }
+.gs-thread { overflow-x: hidden; }
+.gs-thread :is(.gs-text, .gs-result-body) :is(a, code) { overflow-wrap: anywhere; word-break: break-word; }

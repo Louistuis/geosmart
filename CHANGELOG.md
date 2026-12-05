@@ -4,7 +4,7 @@ All notable changes to GeoSmart. Newest first. Versions 1.0.0 to 2.0.2 are recon
 
 GeoSmart is unofficial and not affiliated with GeoGebra.
 
-## 3.0.0 (not yet released)
+## 3.0.0 (2026-12-05)
 
 A major update. The AI now plans, computes, checks itself and follows what you do on the canvas.
 

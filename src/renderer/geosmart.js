@@ -374,6 +374,9 @@
     // ---------- tools (called from the main process) ----------
     let casReady = false;
     const CAS_CONST = /^[ck]_\{?\d+\}?$/;
+    // GeoGebra's hidden CAS constants (c_{1}, k_{1}). Deleting one makes later CAS answers print 1.000... in its place.
+    const isCasConst = (n) => CAS_CONST.test(String(n)) && /arbitraryConstant="true"/.test((() => { try { return api().getXML(n) || ''; } catch (e) { return ''; } })());
+    const userNames = (g) => g.getAllObjectNames().filter((n) => !isCasConst(n));
     // The construction XML without commands that produced nothing: a command with no
     // result (InflectionPoint(sin(x))) still leaves an empty <command> block behind.
     const solidXml = (x) => String(x).replace(/<command\b[^>]*>[\s\S]*?<\/command>\s*/g, (m) => (/<output\b[^>]*\ba\d+="[^"]+"/.test(m) ? m : ''));
@@ -433,7 +436,7 @@
         },
         get_construction() {
             const g = api();
-            const names = g.getAllObjectNames();
+            const names = userNames(g);
             const objects = names.slice(0, 400).map(describeObject);
             const vb = viewBounds();
             return {
@@ -496,7 +499,10 @@
                 if (accepted && !changed) {
                     results.push({ command: cmd, ok: false, error: 'No effect: GeoGebra accepted this command but it created nothing and changed nothing. It may have no result for these inputs (or the object was already exactly like this). Check the inputs or use another command.' });
                 } else if (!changed) {
-                    results.push({ command: cmd, ok: false, error: 'No effect: GeoGebra rejected this command (unknown name, wrong arguments or syntax error) or it changed nothing. Check the English command syntax.' });
+                    const scripting = /^\s*(Set\w+|Zoom(In|Out)|Pan|CenterView|Start\w*|Stop\w*|Show\w+|Hide\w+|Delete|Rename|UpdateConstruction|Execute|Repeat)\s*\(/.test(cmd);
+                    results.push({ command: cmd, ok: false, error: scripting
+                        ? 'No change. For a scripting command this also happens when the object or view is already in that state (then there is nothing to do). Otherwise GeoGebra rejected it: check the English syntax and argument order.'
+                        : 'No effect: GeoGebra rejected this command (unknown name, wrong arguments or syntax error) or it changed nothing. Check the English command syntax.' });
                 } else {
                     okCount++;
                     const r = { command: cmd, ok: true };
@@ -533,9 +539,15 @@
         },
         delete_objects({ names }) {
             const g = api();
-            const gone = [], missing = [];
-            for (const n of names) { if (g.exists(n)) { g.deleteObject(n); gone.push(n); } else missing.push(n); }
-            return { ok: gone.length > 0, edited: gone.length > 0, result: { deleted: gone, missing }, error: gone.length ? undefined : 'None of these exist: ' + missing.join(', '), summary: 'Deleted ' + (gone.join(', ') || 'nothing') };
+            const gone = [], missing = [], kept = [];
+            for (const n of names) {
+                if (!g.exists(n)) missing.push(n);
+                else if (isCasConst(n)) kept.push(n); // the CAS needs it; it is hidden and not part of the drawing
+                else { g.deleteObject(n); gone.push(n); }
+            }
+            const result = { deleted: gone, missing };
+            if (kept.length) result.kept = kept.join(', ') + ' (hidden CAS constants, kept so later CAS answers stay correct)';
+            return { ok: gone.length > 0 || (kept.length > 0 && !missing.length), edited: gone.length > 0, result, error: gone.length || kept.length ? undefined : 'None of these exist: ' + missing.join(', '), summary: 'Deleted ' + (gone.join(', ') || 'nothing') };
         },
         set_view({ xmin, xmax, ymin, ymax }) {
             if (!(xmax > xmin && ymax > ymin)) return { ok: false, error: 'xmax must be greater than xmin and ymax greater than ymin' };
