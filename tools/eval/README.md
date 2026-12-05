@@ -83,7 +83,7 @@ node tools/eval/mock-eval.mjs --compare /tmp/eval-mock.log tools/eval/results/re
 pkill -9 -f "<test app>/"; pkill -f "mock-eval.mjs 8795"
 ```
 
-The whole suite takes about 1.5 minutes against the mock. On 5 Dec 2026: 127 results, 113 pass, the 14 planted wrong answers fail, `--compare` reports 127 agree and 0 disagree.
+The whole suite takes about 1.5 minutes against the mock. On 5 Dec 2026 with exactly these commands: 127 results, 109 pass, the 18 planted wrong answers fail, `--compare` reports 127 agree and 0 disagree. The same session also checked a timeout followed by a normal task, `--resume`, and `--provider/--model/--effort`.
 
 `--slow id` makes the mock never answer that task, to test the timeout.
 
