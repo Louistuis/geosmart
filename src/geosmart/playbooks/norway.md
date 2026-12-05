@@ -4,7 +4,7 @@ Blocks: `ggb` = lines for run_commands, `cas` = one expression per cas call (`gg
 
 ## Rules
 - Answer in Norwegian when the student writes Norwegian.
-- Send English command names to the tools. run_commands rejects Norwegian command names, also when GeoGebra runs in Norwegian: in a Norwegian session every Norwegian name below was rejected and every English one worked. The cas tool accepts both; stay with English anyway.
+- Send English command names to the tools. run_commands rejects Norwegian command names, also when GeoGebra runs in Norwegian: in a Norwegian session every Norwegian name below was rejected and every English one worked. The cas tool accepts Norwegian names in a fresh session but not reliably later (ByttUt, Gitt, Numerisk stopped working in one test run); always send English.
 - The student's GeoGebra shows the Norwegian names, so name both the first time: "Ekstremalpunkt (Extremum)".
 - The student writes decimal commas: send decimal points. Commas separate arguments; semicolons are rejected.
 - Del 2 (with aids): one CAS line per step and its output, then one sentence of conclusion. Del 1 (no aids): explain the steps by hand and use the tools only to check.
@@ -12,13 +12,14 @@ Blocks: `ggb` = lines for run_commands, `cas` = one expression per cas call (`gg
 - "Eksponentiell modell" in S1 and S2 is a·b^x: use `FitGrowth` (the student's `RegEksp`), not `FitExp`.
 
 ## Norwegian command names
-From GeoGebra's own Norwegian translation in an nb session; the CAS commands were also run under their Norwegian names.
+Checked in a Norwegian session against GeoGebra's own command table and the names it shows in definitions (`node tools/playbook-check.js --names`).
 - Algebra and CAS: Løs = Solve, Løsninger = Solutions, NLøs = NSolve, NLøsninger = NSolutions, CLøs = CSolve, Faktoriser = Factor, RegnUt = Expand, Forenkle = Simplify, ByttUt = Substitute, Gitt = Assume, Numerisk = Numeric, Delbrøkoppspalting = PartialFractions, FullstendigKvadrat = CompleteSquare, Dersom = If, Følge = Sequence, Sum = Sum.
 - Calculus: Derivert = Derivative, Integral = Integral, IntegralMellom = IntegralBetween, Grenseverdi = Limit, GrenseOver = LimitAbove, GrenseUnder = LimitBelow, Taylorpolynom = TaylorPolynomial, ImplisittDerivert = ImplicitDerivative, LøsODE = SolveODE, Retningsdiagram = SlopeField.
 - Graphs: Ekstremalpunkt = Extremum, Vendepunkt = InflectionPoint, Nullpunkt = Root, NullpunktIntervall = Roots, Skjæring = Intersect, Asymptote = Asymptote, Tangent = Tangent, Maks = Max, Min = Min.
 - Regression: RegLin = FitLine, RegPoly = FitPoly, RegEksp = FitGrowth (a·b^x), RegEksp2 = FitExp (a·e^(bx)), RegPot = FitPow, RegLog = FitLog, RegLogist = FitLogistic, RegSin = FitSin, RKvadrat = RSquare.
-- Probability and statistics: FordelingBinomial = BinomialDist, FordelingNormal = Normal, InversNormalfordeling = InverseNormal, InversBinomial = InverseBinomial, FordelingHypergeometrisk = HyperGeometric, Poisson = Poisson, Binomialkoeffisient = BinomialCoefficient (nCr), gsnitt = Mean, Median = Median, stavvp = SD, stavv = SampleSD, ZGjennomsnittTest = ZMeanTest, ZForholdTest = ZProportionTest, ZGjennomsnittEstimat = ZMeanEstimate, ZForholdEstimat = ZProportionEstimate, TTest = TTest.
+- Probability and statistics: FordelingBinomial = BinomialDist, FordelingNormal = Normal, InversNormalfordeling = InverseNormal, InversBinomial = InverseBinomial, FordelingHypergeometrisk = HyperGeometric, Poisson = Poisson, Binomialkoeffisient = BinomialCoefficient (nCr), Gjennomsnitt = Mean, Median = Median, Standardavvik = SD, UtvalgStandardavvik = SampleSD (definitions show gsnitt = Mean, stavvp = SD, stavv = SampleSD), ZGjennomsnittTest = ZMeanTest, ZForholdTest = ZProportionTest, ZGjennomsnittEstimat = ZMeanEstimate, ZForholdEstimat = ZProportionEstimate, TTest = TTest.
 - Geometry and vectors: Vektor = Vector, Vektorprodukt = Cross, Skalarprodukt = Dot, Linje = Line, NormalLinje = PerpendicularLine, Plan = Plane, Kule = Sphere, Avstand = Distance, Vinkel = Angle, Midtpunkt = Midpoint, Sirkel = Circle, Mangekant = Polygon, Punkt = Point, Lengde = Length, Egenverdier = Eigenvalues.
+- Controls: Glider = Slider, Funksjon = Function, Avkrysningsboks = Checkbox, Knapp = Button.
 - Not GeoGebra names: Kryssprodukt, Normalfordeling, RegLogistisk.
 
 ## Terms

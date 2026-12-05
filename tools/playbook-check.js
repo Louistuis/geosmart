@@ -137,10 +137,17 @@
         }
 
         // Norwegian (or other) command names. Run with the app in that language
-        // (LANG=nb_NO.UTF-8). pairs: [[local, english]]; samples: { english: [kind, line] }.
-        async function names(pairs, samples) {
+        // (LANG=nb_NO.UTF-8). pairs: [[local, english]]; samples: { english: [kind, line] };
+        // notNames: local names that must not exist. A pair is confirmed by GeoGebra's own
+        // command table in the page (__GGB__keysVar[lang].command), by the name GeoGebra shows
+        // for an object made with the English command (getCommandString(name, true)), or by
+        // the cas tool giving the same answer for both names.
+        async function names(pairs, samples, notNames) {
             if (!warmed) await init();
             const a = g();
+            const lang = (/[?&]lang=([a-z]+)/i.exec(location.search) || [])[1] || 'nb';
+            const table = ((window.__GGB__keysVar || {})[lang] || {}).command || {};
+            const INTERNAL = { TaylorPolynomial: 'TaylorSeries', InflectionPoint: 'TurningPoint', FitLine: 'FitLineY', BinomialCoefficient: 'Binomial', PerpendicularLine: 'OrthogonalLine' };
             const setup = ['f(x) = x^3 - 3x', 'g(x) = x', 'h(x) = 1 / (x - 1)', 'pts = {(1, 2.1), (2, 3.9), (3, 6.2), (4, 7.8), (5, 10.1), (6, 11), (7, 11.5)}',
                 'A = (1, 0, 0)', 'B = (0, 1, 0)', 'C = (0, 0, 1)', 'P = (1, 2)', 'Q = (4, 6)', 'R = (0, 3)', 'data = {2, 4, 4, 5, 7, 9, 11}'];
             const fresh = async () => { a.newConstruction(); for (const l of setup) await ggb(l); };
@@ -148,9 +155,10 @@
             const out = [];
             for (const [local, en] of pairs) {
                 const s = samples[en];
-                const r = { local, en, how: '', ok: false, why: '' };
-                if (!s) { r.why = 'no sample command'; out.push(r); continue; }
-                if (s[0] === 'ggb') {
+                const r = { local, en, ok: false, by: [], why: '' };
+                const t = table[INTERNAL[en] || en] || '';
+                if (t === local) r.by.push('table');
+                if (s && s[0] === 'ggb') {
                     await fresh();
                     const before = new Set(a.getAllObjectNames());
                     await ggb('t1 = ' + s[1]);
@@ -159,25 +167,22 @@
                     let shown = '';
                     try { shown = n ? a.getCommandString(n, true) : ''; } catch (e) { /* ignore */ }
                     const m = /^([^\s(]+)\(/.exec(shown);
-                    r.how = 'shown as ' + (shown.slice(0, 50) || 'nothing');
-                    r.ok = !!m && m[1] === local;
-                    if (!r.ok) r.why = 'GeoGebra calls it ' + (m ? m[1] : '?');
-                } else {
+                    if (m && m[1] === local) r.by.push('shown');
+                    // run_commands (evalCommand) must reject the local name when it differs
+                    if (local !== en) { await fresh(); r.rejected = !(await ggb('t2 = ' + swap(s[1], en, local))).ok; }
+                    if (!r.by.length) r.why = 'table ' + (t || '-') + ', shown ' + (m ? m[1] : '-');
+                } else if (s) {
                     const want = (await cas(s[1])).out;
                     const got = (await cas(swap(s[1], en, local))).out;
-                    r.how = 'cas ' + got.slice(0, 40);
-                    r.ok = got !== '' && got !== '?' && got === want;
-                    if (!r.ok) r.why = 'cas gave ' + got.slice(0, 40) + ', English ' + want.slice(0, 40);
-                }
-                // run_commands (evalCommand) must reject the local name when it differs
-                if (local !== en && s[0] === 'ggb') {
-                    await fresh();
-                    const rj = await ggb('t2 = ' + swap(s[1], en, local));
-                    r.rejected = !rj.ok;
-                }
+                    if (got !== '' && got !== '?' && got === want) r.by.push('cas');
+                    if (!r.by.length) r.why = 'table ' + (t || '-') + ', cas ' + got.slice(0, 30);
+                } else if (!r.by.length) r.why = 'table ' + (t || '-') + ', no sample';
+                r.ok = r.by.length > 0;
                 out.push(r);
             }
-            return out;
+            const values = new Set(Object.values(table));
+            for (const w of notNames) out.push({ local: w, en: '(none)', ok: Object.keys(table).length > 0 && !values.has(w), by: ['not in table'], why: values.has(w) ? 'it IS a GeoGebra name' : 'no table' });
+            return { lang, tableSize: Object.keys(table).length, rows: out };
         }
 
         window.__playbookCheck = { init, runBlock, ggb, cas, api, names };
@@ -297,30 +302,36 @@
         Line: ['ggb', 'Line(A, B)'], PerpendicularLine: ['ggb', 'PerpendicularLine(P, Line(Q, R))'], Plane: ['ggb', 'Plane(A, B, C)'], Sphere: ['ggb', 'Sphere(A, 2)'],
         Distance: ['ggb', 'Distance(P, Q)'], Angle: ['ggb', 'Angle(P, R, Q)'], Midpoint: ['ggb', 'Midpoint(P, Q)'], Circle: ['ggb', 'Circle(P, 2)'], Polygon: ['ggb', 'Polygon(P, Q, R)'],
         Point: ['ggb', 'Point(Circle(P, 2))'], Length: ['ggb', 'Length(Vector(P))'], Eigenvalues: ['cas', 'Eigenvalues({{2, 1}, {1, 2}})'],
+        Slider: ['ggb', 'Slider(0, 5, 1)'], Function: ['ggb', 'Function(f, 0, 2)'], Checkbox: ['ggb', 'Checkbox()'], Button: ['ggb', 'Button("Ok")'],
     };
-    // "- Topic: Løs = Solve, NLøs = NSolve, ..." lines under "## Norwegian command names" in norway.md
+    // "- Topic: Løs = Solve, NLøs = NSolve, ..." lines under "## Norwegian command names" in norway.md,
+    // and "- Not GeoGebra names: a, b." for names that must not exist.
     function namePairs() {
         const text = fs.readFileSync(path.join(DIR, 'norway.md'), 'utf8');
         const sec = (/## Norwegian command names\n([\s\S]*?)\n## /.exec(text) || [])[1] || '';
-        const pairs = [];
+        const pairs = [], not = [];
         for (const line of sec.split('\n').filter((l) => l.startsWith('- '))) {
+            if (/^- Not GeoGebra names:/.test(line)) { not.push(...line.replace(/^- Not GeoGebra names:/, '').replace(/\.$/, '').split(',').map((w) => w.trim()).filter(Boolean)); continue; }
             for (const m of line.matchAll(/([^\s,=:()]+) = ([A-Za-z]+)/g)) pairs.push([m[1], m[2]]);
         }
-        return pairs;
+        return { pairs, not };
     }
 
     async function checkNames(page) {
-        const pairs = namePairs();
-        const res = await page.evaluate(`window.__playbookCheck.names(${JSON.stringify(pairs)}, ${JSON.stringify(NAME_SAMPLES)})`, 30000 + 1500 * pairs.length);
+        const { pairs, not } = namePairs();
+        const res = await page.evaluate(`window.__playbookCheck.names(${JSON.stringify(pairs)}, ${JSON.stringify(NAME_SAMPLES)}, ${JSON.stringify(not)})`, 30000 + 1500 * pairs.length);
         if (!res.value) throw new Error('names check failed: ' + JSON.stringify(res).slice(0, 300));
-        let bad = 0, accepted = 0;
-        for (const r of res.value) {
+        const rows = res.value.rows;
+        console.log(`language ${res.value.lang}, GeoGebra command table: ${res.value.tableSize} entries`);
+        let bad = 0;
+        for (const r of rows) {
             if (!r.ok) bad++;
-            if (r.rejected === false) accepted++;
-            if (!r.ok || r.rejected === false) console.log(`${r.ok ? 'ok  ' : 'BAD '} ${r.local} = ${r.en}: ${r.why || r.how}${r.rejected === false ? ' (run_commands ACCEPTED the local name)' : ''}`);
+            if (!r.ok || r.rejected === false) console.log(`${r.ok ? 'ok  ' : 'BAD '} ${r.local} = ${r.en}: ${r.why}${r.rejected === false ? ' (run_commands ACCEPTED the local name)' : ''}`);
         }
-        const rejected = res.value.filter((r) => r.rejected === true).length;
-        console.log(`\n${pairs.length} names: ${pairs.length - bad} confirmed, ${bad} wrong; run_commands rejected ${rejected} local names and accepted ${accepted}`);
+        const count = (k) => rows.filter((r) => r.by.includes(k)).length;
+        const tested = rows.filter((r) => r.rejected !== undefined);
+        console.log(`\n${rows.length} names: ${rows.length - bad} confirmed, ${bad} wrong (by GeoGebra's command table ${count('table')}, by the shown definition ${count('shown')}, by the cas tool ${count('cas')}, absent as they should be ${count('not in table')})`);
+        console.log(`run_commands rejected ${tested.filter((r) => r.rejected).length} of ${tested.length} Norwegian names it was given`);
         process.exitCode = bad ? 1 : 0;
     }
 
