@@ -120,7 +120,38 @@
 
     // ---------- running commands with real error messages ----------
     function cleanErr(s) {
-        return String(s).split(/\n\s+at /)[0].replace(/^(Uncaught )?Error:\s*/, '').replace(/^Class\$S\d+:\s*/, '').replace(/\n{2,}/g, '\n').trim();
+        return toEnglish(String(s).split(/\n\s+at /)[0].replace(/^(Uncaught )?Error:\s*/, '').replace(/^Class\$S\d+:\s*/, '').replace(/\n{2,}/g, '\n').trim());
+    }
+    // GeoGebra writes its messages in the user's language (Norwegian for most
+    // GeoSmart users), with localized command names in the syntax help, while
+    // the API only accepts English names. Translate the message back with the
+    // language tables GeoGebra itself has loaded in this page.
+    const EN_ERR = { UnknownCommand: 'Unknown command', IllegalArgumentNumber: 'Illegal number of arguments', IllegalArgument: 'Illegal argument', UndefinedVariable: 'Undefined variable' };
+    let langMaps = null;
+    function maps() {
+        if (langMaps) return langMaps;
+        const K = window.__GGB__keysVar;
+        const code = K && [LANG, LANG.replace('-', '_'), LANG.split('-')[0]].find((c) => K[c] && K[c].command);
+        if (!code || /^en/i.test(code)) return (langMaps = { phrases: [], commands: new Map() });
+        const menu = K[code].menu || {}, phrases = [], commands = new Map();
+        for (const [k, v] of Object.entries(menu)) {
+            if (typeof v !== 'string' || !/^Error\./.test(k)) continue;
+            const loc = v.trim().replace(/\.$/, '');
+            if (loc.length >= 8) phrases.push([loc, EN_ERR[k.slice(6)] || k.slice(6).replace(/([a-z])([A-Z])/g, '$1 $2').replace(/ ([A-Z])(?=[a-z])/g, (m, c) => ' ' + c.toLowerCase())]);
+        }
+        if (menu.Syntax) phrases.push([menu.Syntax + ':', 'Syntax:']);
+        phrases.sort((a, b) => b[0].length - a[0].length);
+        for (const [k, v] of Object.entries(K[code].command)) if (!k.includes('.') && typeof v === 'string' && v && v !== k) commands.set(v, k);
+        return (langMaps = { phrases, commands, command: menu.Command || '' });
+    }
+    function toEnglish(msg) {
+        const m = safe(maps, null);
+        if (!m || !m.phrases.length) return msg;
+        for (const [loc, en] of m.phrases) msg = msg.split(loc).join(en);
+        if (m.command) msg = msg.replace(new RegExp('(^|\\n)' + m.command + '(?= )', 'g'), '$1Command');
+        // localized command names before ( or [, and after "Command "
+        msg = msg.replace(/([\p{L}][\p{L}\d]*)(?=\s*[([:])/gu, (w) => m.commands.get(w) || w);
+        return msg;
     }
     function watchConsole() {
         const seen = [], orig = {};
@@ -857,7 +888,7 @@
             if (pv === true || dTrue) e.proof = 'proved';
             else if (pv === false || dFalse) e.proof = 'not_generally_true';
             else e.proof = 'undecided';
-            const conds = (det.match(/"([^"]*)"/g) || []).map((x) => x.slice(1, -1)).filter((x) => x && x !== '...');
+            const conds = (det.match(/"([^"]*)"/g) || []).map((x) => x.slice(1, -1)).filter((x) => x && x !== '...' && x !== '…');
             if (dTrue && conds.length) e.fails_only_if = conds.slice(0, 8);
             if (e.proof === 'proved') e.meaning = 'True for every position of the free points' + (conds.length ? ', except the degenerate cases in fails_only_if.' : '.');
             else if (e.proof === 'not_generally_true') e.meaning = e.holds_now ? 'True in the current drawing but not in general: it depends on where the free points are.' : 'False in general.';
@@ -1217,9 +1248,8 @@
             return out({ kind: 'path', pts: [st, [st[0] + vx, st[1] + vy]] });
         }
         if (POLY.test(type)) {
-            const k = Math.min(400, Math.round(valueOf(`Length(Vertex(${name}))`) || 0));
-            const pts = [];
-            for (let i = 1; i <= k; i++) pts.push(xyOf(`Vertex(${name},${i})`));
+            const pts = []; // getValue cannot read list lengths, so walk the vertices until one is undefined
+            for (let i = 1; i <= 400; i++) { const p = xyOf(`Vertex(${name},${i})`); if (!p) break; pts.push(p); }
             if (pts.filter(Boolean).length >= 2) return out({ kind: 'path', pts, closed: type !== 'polyline' && type !== 'penstroke' });
         }
         if (type === 'function' && vb) {
@@ -1243,6 +1273,24 @@
             }
             if (abs) { const x = +abs[1], y = +abs[2], w = dim ? +dim[1] : 40, h = dim ? +dim[2] : 28; return out({ kind: 'box', px: true, pts: [[x - 4, y - 4], [x + Math.max(w, 24) + 4, y + Math.max(h, 20) + 4]] }); }
             return out({ kind: 'none', reason: type === 'numeric' || type === 'angle' ? 'a number not shown as a slider' : type === 'list' ? 'a list (highlight its elements by name)' : 'no position' });
+        }
+        if ((type === 'circle' || type === 'ellipse')) {
+            // exact from the conic matrix: A0 x² + A1 y² + A2 + 2 A3 xy + 2 A4 x + 2 A5 y = 0
+            const mm = /<matrix A0="([^"]+)" A1="([^"]+)" A2="([^"]+)" A3="([^"]+)" A4="([^"]+)" A5="([^"]+)"/.exec(xml);
+            if (mm) {
+                const [A0, A1, A2, A3, A4, A5] = mm.slice(1).map(Number);
+                const det = A0 * A1 - A3 * A3;
+                if (det > 0) {
+                    const cx = (-A4 * A1 + A5 * A3) / det, cy = (-A5 * A0 + A4 * A3) / det, k = A2 + A4 * cx + A5 * cy;
+                    const tr = (A0 + A1) / 2, dd = Math.sqrt(Math.max(0, ((A0 - A1) / 2) ** 2 + A3 * A3)), l1 = tr + dd, l2 = tr - dd;
+                    const ang = 0.5 * Math.atan2(2 * A3, A0 - A1), ux = Math.cos(ang), uy = Math.sin(ang);
+                    if (-k / l1 > 0 && -k / l2 > 0) {
+                        const a = Math.sqrt(-k / l1), b = Math.sqrt(-k / l2), m = Math.max(48, n), pts = [];
+                        for (let i = 0; i < m; i++) { const t = 2 * Math.PI * i / m, p = a * Math.cos(t), q = b * Math.sin(t); pts.push([cx + p * ux - q * uy, cy + p * uy + q * ux]); }
+                        return out({ kind: 'path', pts, closed: true });
+                    }
+                }
+            }
         }
         // conics, arcs, curves, loci, implicit curves: walk the path parameter
         const m = Math.max(24, n), pts = [];
@@ -1292,14 +1340,30 @@
             const w = box.x1 - box.x0, h = box.y1 - box.y0;
             const minW = v.invXscale * 60, minH = v.invYscale * 60;
             const px = Math.max(w, minW) * padding + (w < minW ? (minW - w) / 2 : 0), py = Math.max(h, minH) * padding + (h < minH ? (minH - h) / 2 : 0);
+            const vis = bounds(1), inside = vis && box.x0 >= vis.xmin && box.x1 <= vis.xmax && box.y0 >= vis.ymin && box.y1 <= vis.ymax;
             box = { x0: box.x0 - px, x1: box.x1 + px, y0: box.y0 - py, y1: box.y1 + py };
+            if (inside) box = { x0: Math.max(vis.xmin, box.x0), x1: Math.min(vis.xmax, box.x1), y0: Math.max(vis.ymin, box.y0), y1: Math.min(vis.ymax, box.y1) };
         }
         const W = v ? v.width : 800, H = v ? v.height : 600;
-        const scale = Math.max(0.25, Math.min(scaleIn, 2000 / Math.max(W, H)));
+        const scale = Math.max(0.25, Math.min(scaleIn, 4000 / Math.max(W, H)));
         let png = '', shown = null;
         aiDepth++;
         try {
-            if (box) {
+            const vis = bounds(1);
+            if (box && vis && box.x0 >= vis.xmin - 1e-9 && box.x1 <= vis.xmax + 1e-9 && box.y0 >= vis.ymin - 1e-9 && box.y1 <= vis.ymax + 1e-9) {
+                // Inside the visible window: export the whole view sharper and crop. The user's
+                // view is never touched (setCoordSystem would drift its scale by a rounding error).
+                const pxW = (box.x1 - box.x0) / v.invXscale, pxH = (box.y1 - box.y0) / v.invYscale;
+                const s = Math.max(0.5, Math.min(4, Math.max(scaleIn, 1400 / Math.max(pxW, pxH, 1)), 5000 / Math.max(W, H)));
+                const full = await loadImage(stripPng(g.getPNGBase64(s, false, 72)));
+                const kx = full.naturalWidth / W, ky = full.naturalHeight / H;
+                const c = document.createElement('canvas');
+                c.width = Math.max(1, Math.round(pxW * kx)); c.height = Math.max(1, Math.round(pxH * ky));
+                c.getContext('2d').drawImage(full, (box.x0 - vis.xmin) / v.invXscale * kx, (vis.ymax - box.y1) / v.invYscale * ky, pxW * kx, pxH * ky, 0, 0, c.width, c.height);
+                png = stripPng(c.toDataURL('image/png'));
+                shown = { xmin: r4(box.x0), xmax: r4(box.x1), ymin: r4(box.y0), ymax: r4(box.y1) };
+            } else if (box) {
+                // Outside the visible window: move the view for the picture and back.
                 // Keep the user's axis ratio: grow the box to the view's shape.
                 const k = v.invXscale / v.invYscale;
                 let w = box.x1 - box.x0, h = box.y1 - box.y0;
@@ -1475,19 +1539,28 @@
             const m = new RegExp('<' + lang + '\\b([^>]*)/>').exec(xml);
             if (!m) continue;
             const v = /\bval="([^"]*)"/.exec(m[1]), u = /\bonUpdate="([^"]*)"/.exec(m[1]);
-            if (v && v[1]) out.click = { language: lang, script: unxml(v[1]) };
-            if (u && u[1]) out.update = { language: lang, script: unxml(u[1]) };
+            // a blank script (one space) is how a script is removed: GeoGebra ignores empty ones
+            if (v && unxml(v[1]).trim()) out.click = { language: lang, script: unxml(v[1]) };
+            if (u && unxml(u[1]).trim()) out.update = { language: lang, script: unxml(u[1]) };
         }
         return out;
     }
+    // GeoGebra merges element XML and its reader skips empty script attributes,
+    // so neither a dropped tag nor val="" removes a script (the old one stays).
+    // A script of one space is accepted and does nothing: that is the removal.
+    // (A true removal needs a whole-file setXML: slow on big files, resets
+    // selection, re-runs the CAS view. Not worth it for an inert blank.)
     function writeScript(name, on, language, script) {
-        const cur = readScripts(name);
+        const before = readScripts(name);
+        const cur = Object.assign({}, before);
         if (script) cur[on] = { language, script }; else delete cur[on];
         return mergeElement(name, (xml) => {
             for (const lang of ['ggbscript', 'javascript']) {
-                // GeoGebra merges XML, so a dropped tag keeps the old script: write empty attributes instead.
-                const click = cur.click && cur.click.language === lang ? xmlEsc(cur.click.script) : '';
-                const upd = cur.update && cur.update.language === lang ? xmlEsc(cur.update.script) : '';
+                const attr = (slot) => {
+                    if (cur[slot]) return cur[slot].language === lang ? xmlEsc(cur[slot].script) : '';
+                    return before[slot] && before[slot].language === lang ? ' ' : '';
+                };
+                const click = attr('click'), upd = attr('update');
                 xml = setTag(xml, lang, click || upd || new RegExp('<' + lang + '\\b').test(xml) ? `val="${click}" onUpdate="${upd}"` : null);
             }
             return xml;
@@ -1499,15 +1572,15 @@
         const on = arg(input, 'on', 'enum', { of: ['click', 'update'], req: true });
         const language = arg(input, 'language', 'enum', { of: ['ggbscript', 'javascript'], def: 'ggbscript' });
         const script = arg(input, 'script', 'string', { req: true, empty: true, max: 6000 });
-        if (!script.trim()) fail('An empty script is not accepted: removing scripts does not work in this GeoGebra build. Replace the script with another one instead.');
         if (!exists(name)) fail(`No object named "${name}".`);
+        if (!script.trim() && !readScripts(name)[on]) return { ok: true, result: { name, scripts: readScripts(name), note: `"${name}" has no ${on} script.` }, summary: `No ${on} script on ${name}` };
         aiDepth++;
         let changed;
         try { changed = writeScript(name, on, language, script.trim()); } finally { aiDepth--; aiUntil = Date.now() + 80; }
         const now = readScripts(name);
         const okNow = script.trim() ? !!(now[on] && now[on].script === script.trim() && now[on].language === language) : !now[on];
         if (!okNow) return bad(`GeoGebra did not keep the ${on} script on "${name}". Scripts now: ${JSON.stringify(now).slice(0, 300)}`);
-        return { ok: true, edited: changed, result: { name, scripts: now, note: script.trim() ? (on === 'click' ? 'Runs when the user clicks the object. Test it with run_commands ["RunClickScript(' + name + ')"].' : 'Runs every time the object changes. Avoid scripts that change the object itself (endless loop).') : 'Script removed.' }, summary: script.trim() ? `${on} script on ${name}` : `Removed ${on} script from ${name}` };
+        return { ok: true, edited: changed, result: { name, scripts: now, note: script.trim() ? (on === 'click' ? 'Runs when the user clicks the object. Test it with run_commands ["RunClickScript(' + name + ')"].' : 'Runs every time the object changes. Avoid scripts that change the object itself (endless loop).') : 'Script removed (GeoGebra keeps an empty script slot that does nothing).' }, summary: script.trim() ? `${on} script on ${name}` : `Removed ${on} script from ${name}` };
     });
 
     async function placeAbsolute(name, x, y) {
@@ -1936,7 +2009,7 @@
         layer.style.left = v.left + 'px'; layer.style.top = v.top + 'px'; layer.style.width = v.width + 'px'; layer.style.height = v.height + 'px';
         svg.setAttribute('viewBox', `0 0 ${v.width} ${v.height}`);
         const vs = viewSig(v), t0 = performance.now();
-        let anchorPx = null;
+        let anchorPx = null, resampled = 0;
         for (const m of marks) {
             if (m.geo.kind === 'point') {
                 const x = safe(() => g.getXcoord(m.name), NaN), y = safe(() => g.getYcoord(m.name), NaN);
@@ -1949,16 +2022,18 @@
             }
             const sig = markSig(m, vs);
             if (sig !== m.sig) {
-                // it moved or the view moved: re-sample when cheap, else hide until there is time
-                if (performance.now() - t0 + Math.max(2, m.geo.ms) > TICK_BUDGET_MS && m.drawnOnce) { m.el.style.display = 'none'; m.stale = true; continue; }
+                // it moved or the view moved: re-sample within the tick's budget (always at
+                // least one shape per tick, so a slow one still catches up), else hide it until then
+                if (resampled && performance.now() - t0 + Math.max(2, m.geo.ms) > TICK_BUDGET_MS) { m.el.style.display = 'none'; continue; }
+                resampled++;
                 const geo = geomOf(m.name, 120);
-                m.sig = sig; m.stale = false;
+                m.sig = sig;
                 if (geo.kind === 'none') { m.until = 0; continue; }
                 m.geo = geo;
                 m.d = null;
             }
             if (m.d == null || m.vs !== vs) { const r = pathD(v, m); m.d = r.d; m.mid = r.mid; m.vs = vs; for (const path of m.el.querySelectorAll('path')) path.setAttribute('d', m.d); }
-            m.el.style.display = ''; m.drawnOnce = true;
+            m.el.style.display = '';
             if (!anchorPx && m.mid) anchorPx = m.mid;
         }
         if (noteEl) {

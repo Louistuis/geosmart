@@ -23,7 +23,8 @@
     (async () => {
         g.setErrorDialogsActive(false);
         g.newConstruction();
-        await sleep(200);
+        // a freshly started app may still be laying out its window: wait until Graphics 1 stops changing
+        for (let i = 0, last = ''; i < 20; i++) { await sleep(200); const now = g.getViewProperties(1); if (now === last) break; last = now; }
         await t('build: batch with scripting command', async () => {
             const r = await run('build', { commands: ['A=(0,0)', 'B=(4,0)', 'C=(1,3)', 'M=Midpoint(A,B)', 'c=Circle(M,C)', 'f(x)=x^3-3x+1', 'a=Slider(0,5,0.5)', 'tri=Polygon(A,B,C)', 'SetColor(c,"#E53935")', 'M1=Midpoint(A,C)', 'M2=Midpoint(B,C)', 'l1=Line(M1,M2)', 'l2=Line(A,B)'] });
             must(r.ok && r.edited && r.result.failed === 0, J(r)); must(g.exists('l2') && g.getColor('c') === '#E53935', 'objects or colour missing');
@@ -122,7 +123,10 @@
                 return r.summary;
             } finally { g.setValue('a', a0); }
         });
-        await t('read tools left the construction untouched', async () => { must(g.getXML() === xmlRead0, 'XML changed by read tools'); must(!g.getAllObjectNames().some((n) => /^gsxq/.test(n)), 'scratch objects left'); return g.getAllObjectNames().length + ' objects'; });
+        const xmlDiff = (a, b) => { const la = a.split('\n'), lb = b.split('\n'), o = []; for (let k = 0; k < Math.max(la.length, lb.length) && o.length < 3; k++) if (la[k] !== lb[k]) o.push(k + ': ' + (la[k] || '').trim().slice(0, 90) + ' => ' + (lb[k] || '').trim().slice(0, 90)); return o.join(' | '); };
+        // the construction only: the window may still settle by a rounding error (export_view checks the view itself)
+        const cons = (x) => (/<construction[\s\S]*<\/construction>/.exec(x) || [x])[0];
+        await t('read tools left the construction untouched', async () => { must(cons(g.getXML()) === cons(xmlRead0), 'XML changed by read tools: ' + xmlDiff(cons(xmlRead0), cons(g.getXML()))); must(!g.getAllObjectNames().some((n) => /^gsxq/.test(n)), 'scratch objects left'); return g.getAllObjectNames().length + ' objects'; });
         await t('checkpoint: save, diff, restore', async () => {
             const s = await run('checkpoint', { action: 'save', name: 'cp1' }); await run('build', { commands: ['Z=(5,5)', 'SetColor(A,"#00FF00")'] }); g.setCoords('C', 2, 3);
             const d = await run('checkpoint', { action: 'diff', name: 'cp1' });
@@ -146,13 +150,18 @@
             const b = await run('set_properties', { names: ['A'], props: { thickness: 99 } }); must(!b.ok, 'bad thickness accepted');
             return `hidden at a=1: ${!hid}, shown at a=3: ${vis}`;
         });
-        await t('set_script: click, update, readback, empty refused', async () => {
+        await t('set_script: click, update, readback, remove', async () => {
             const r = await run('set_script', { name: 'A', on: 'click', script: 'SetValue(a, 4)\nSetValue(a, a + 0.5)' }); await run('run_commands', { commands: ['RunClickScript(A)'] }); await sleep(150);
             must(r.ok && g.getValue('a') === 4.5, 'a=' + g.getValue('a') + ' ' + J(r));
             const j = await run('set_script', { name: 'B', on: 'update', language: 'javascript', script: 'ggbApplet.setValue("a", 2)' }); g.setCoords('B', 4, 0.5); await sleep(200);
             must(j.ok && g.getValue('a') === 2 && j.result.scripts.update.language === 'javascript', 'a=' + g.getValue('a') + J(j));
-            const d = await run('set_script', { name: 'B', on: 'update', script: '' }); must(!d.ok && /empty script/.test(d.error) && r.result.scripts.click, J(d)); g.setCoords('B', 4, 0);
-            return 'ok';
+            const d = await run('set_script', { name: 'B', on: 'update', script: '' }); g.setValue('a', 3); g.setCoords('B', 4, 0.25); await sleep(200);
+            must(d.ok && d.edited && !d.result.scripts.update && g.getValue('a') === 3 && r.result.scripts.click, 'update script not removed: a=' + g.getValue('a') + ' ' + J(d));
+            const c = await run('set_script', { name: 'A', on: 'click', script: ' ' }); g.setValue('a', 1); await run('run_commands', { commands: ['RunClickScript(A)'] }); await sleep(150);
+            must(c.ok && !c.result.scripts.click && g.getValue('a') === 1, 'click script not removed: a=' + g.getValue('a') + ' ' + J(c));
+            const n = await run('set_script', { name: 'A', on: 'click', script: '' }); must(n.ok && !n.edited, 'removing a missing script ' + J(n));
+            g.setCoords('B', 4, 0);
+            return 'set, ran, removed (update and click)';
         });
         await t('add_control: slider, checkbox, button, input box, dropdown', async () => {
             const s = await run('add_control', { kind: 'slider', name: 'k', min: 0, max: 10, step: 1, value: 3, caption: 'speed', x: 40, y: 200 }), c = await run('add_control', { kind: 'checkbox', name: 'showC', caption: 'Circle', shows: ['c'], value: 0 }), b = await run('add_control', { kind: 'button', name: 'reset', caption: 'Reset', script: 'SetValue(k, 0)', x: 40, y: 260 }), i = await run('add_control', { kind: 'input_box', name: 'ib', linked: 'k', caption: 'k =' }), d = await run('add_control', { kind: 'dropdown', name: 'dd', options: ['red', 'green'], x: 40, y: 320 });
