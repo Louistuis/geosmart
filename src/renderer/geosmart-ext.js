@@ -90,13 +90,21 @@
 
     // Registers a tool with the shared guards: applet ready, error dialogs off,
     // friendly errors, summary under 80 characters, output under OUT_MAX.
+    // Core runs read calls of one step in parallel. Tools that pause (lazy
+    // module loading, CAS warm-up) would then interleave and one scratch() could
+    // delete the other's helpers, so tool bodies run one at a time. Tools in
+    // OWN_LOCK take the lock themselves around their GeoGebra work (wait_for_user
+    // must not hold it while it waits for the user).
+    let chain = Promise.resolve();
+    const exclusive = (fn) => { const p = chain.then(fn, fn); chain = p.then(() => {}, () => {}); return p; };
+    const OWN_LOCK = new Set(['wait_for_user']);
     function def(name, fn) {
         T[name] = async (input) => {
             if (!ready()) return bad('GeoGebra is still loading. Try again in a moment.');
             input = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
             try {
                 try { api().setErrorDialogsActive(false); } catch (e) { /* ignore */ }
-                const r = await fn(input);
+                const r = OWN_LOCK.has(name) ? await fn(input) : await exclusive(() => fn(input));
                 if (r && typeof r.summary === 'string') r.summary = short(r.summary, 79);
                 if (r && r.ok && r.result !== undefined && typeof r.result !== 'string') {
                     const s = JSON.stringify(r.result);
@@ -112,7 +120,38 @@
 
     // ---------- running commands with real error messages ----------
     function cleanErr(s) {
-        return String(s).split(/\n\s+at /)[0].replace(/^(Uncaught )?Error:\s*/, '').replace(/^Class\$S\d+:\s*/, '').replace(/\n{2,}/g, '\n').trim();
+        return toEnglish(String(s).split(/\n\s+at /)[0].replace(/^(Uncaught )?Error:\s*/, '').replace(/^Class\$S\d+:\s*/, '').replace(/\n{2,}/g, '\n').trim());
+    }
+    // GeoGebra writes its messages in the user's language (Norwegian for most
+    // GeoSmart users), with localized command names in the syntax help, while
+    // the API only accepts English names. Translate the message back with the
+    // language tables GeoGebra itself has loaded in this page.
+    const EN_ERR = { UnknownCommand: 'Unknown command', IllegalArgumentNumber: 'Illegal number of arguments', IllegalArgument: 'Illegal argument', UndefinedVariable: 'Undefined variable' };
+    let langMaps = null;
+    function maps() {
+        if (langMaps) return langMaps;
+        const K = window.__GGB__keysVar;
+        const code = K && [LANG, LANG.replace('-', '_'), LANG.split('-')[0]].find((c) => K[c] && K[c].command);
+        if (!code || /^en/i.test(code)) return (langMaps = { phrases: [], commands: new Map() });
+        const menu = K[code].menu || {}, phrases = [], commands = new Map();
+        for (const [k, v] of Object.entries(menu)) {
+            if (typeof v !== 'string' || !/^Error\./.test(k)) continue;
+            const loc = v.trim().replace(/\.$/, '');
+            if (loc.length >= 8) phrases.push([loc, EN_ERR[k.slice(6)] || k.slice(6).replace(/([a-z])([A-Z])/g, '$1 $2').replace(/ ([A-Z])(?=[a-z])/g, (m, c) => ' ' + c.toLowerCase())]);
+        }
+        if (menu.Syntax) phrases.push([menu.Syntax + ':', 'Syntax:']);
+        phrases.sort((a, b) => b[0].length - a[0].length);
+        for (const [k, v] of Object.entries(K[code].command)) if (!k.includes('.') && typeof v === 'string' && v && v !== k) commands.set(v, k);
+        return (langMaps = { phrases, commands, command: menu.Command || '' });
+    }
+    function toEnglish(msg) {
+        const m = safe(maps, null);
+        if (!m || !m.phrases.length) return msg;
+        for (const [loc, en] of m.phrases) msg = msg.split(loc).join(en);
+        if (m.command) msg = msg.replace(new RegExp('(^|\\n)' + m.command + '(?= )', 'g'), '$1Command');
+        // localized command names before ( or [, and after "Command "
+        msg = msg.replace(/([\p{L}][\p{L}\d]*)(?=\s*[([:])/gu, (w) => m.commands.get(w) || w);
+        return msg;
     }
     function watchConsole() {
         const seen = [], orig = {};
@@ -160,21 +199,24 @@
     let tmpSeq = 0;
     const tmp = () => { let n; do { n = 'gsxq' + (++tmpSeq); } while (exists(n)); return n; };
 
-    // Scratch work: everything created inside fn is deleted afterwards, numbers
-    // print with 13 significant figures meanwhile, and nothing is repainted.
+    // Scratch work: everything created inside fn is deleted afterwards and
+    // nothing is repainted meanwhile.
+    // Never call setRounding here (or anywhere in a tool): every call recomputes
+    // the whole construction (update scripts run, random numbers change) and,
+    // once the CAS or prover has been used, each call costs about five times
+    // the last (130 ms, 540 ms, 2.8 s ...) until the page freezes at 100% CPU.
+    // That was the wave-1 freeze of export_view and highlight. Full precision
+    // comes from getValue, coordinates, getListValue and fullValue() instead.
     async function scratch(fn) {
         const g = api();
         const before = new Set(g.getAllObjectNames());
-        const rounding = safe(() => g.getRounding(), null);
         aiDepth++; quiet++;
         safe(() => g.setRepaintingActive(false));
         try {
-            safe(() => g.setRounding('13s'));
             return await fn(before);
         } finally {
             const now = safe(() => g.getAllObjectNames(), []);
             for (let i = now.length - 1; i >= 0; i--) if (!before.has(now[i])) safe(() => { if (g.exists(now[i])) g.deleteObject(now[i]); });
-            if (rounding != null) safe(() => g.setRounding(rounding));
             safe(() => g.setRepaintingActive(true));
             quiet--; aiDepth--; aiUntil = Date.now() + 80;
         }
@@ -190,11 +232,38 @@
         }
         return r;
     }
-    function readObject(name, maxLen) {
+    // Decimal numbers inside a value text, to 13 significant figures (never in e-notation).
+    const fmtNum = (v) => {
+        let t = String(+(+v).toPrecision(13));
+        if (/e/i.test(t)) { const [m, k] = t.toLowerCase().split('e'); t = `${m}*10^(${+k})`; }
+        return t;
+    };
+    const roundNums = (s) => String(s).replace(/\d+\.\d+(?:E[-+]?\d+)?/g, (m) => fmtNum(m));
+    // Value text of an object at full precision. getValueString uses the user's
+    // rounding (2 decimals by default); an independent copy's XML keeps every
+    // digit. Call inside scratch (it adds and removes one helper object).
+    async function fullValue(name, maxLen) {
+        const g = api();
+        const shown = tidy(safe(() => g.getValueString(name), ''));
+        if (!/\d[.,]\d/.test(shown) || shown.length > 20000) return cut(shown, maxLen || 1200);
+        const C = tmp();
+        const r = await run(`${C}=CopyFreeObject(${name})`);
+        if (!r.labels.length || !exists(C)) return cut(shown, maxLen || 1200);
+        const xml = safe(() => g.getXML(C), '');
+        safe(() => g.deleteObject(C));
+        let body = null, m;
+        if ((m = /<expression label="[^"]*" exp="([^"]*)"/.exec(xml))) body = unxml(m[1]).replace(new RegExp('^\\s*' + C + '(\\([^)]*\\))?\\s*(:|=)\\s*'), '');
+        else if ((m = /<value val="([^"]*)"/.exec(xml))) body = m[1];
+        if (body == null || !body.trim()) return cut(shown, maxLen || 1200);
+        const head = /^[^=(]*(\([^)]*\))?\s*[:=]\s*/.exec(shown);
+        return cut((head && shown.startsWith(name) ? head[0] : '') + roundNums(body), maxLen || 1200);
+    }
+    // A scratch result for the model: value text (full precision) plus plain numbers where they exist.
+    async function readObject(name, maxLen) {
         const g = api();
         const type = safe(() => g.getObjectType(name), '');
-        const o = { name, type, value: cut(tidy(safe(() => g.getValueString(name), '')), maxLen || 1200) };
-        if (type === 'numeric' || type === 'angle') o.number = num(safe(() => g.getValue(name)));
+        const o = { name, type, value: /^(numeric|angle|boolean|text)$/.test(type) ? cut(tidy(safe(() => g.getValueString(name), '')), maxLen || 1200) : await fullValue(name, maxLen) };
+        if (type === 'numeric' || type === 'angle') { o.number = num(safe(() => g.getValue(name))); if (o.number != null) { const deg = type === 'angle' && /°/.test(o.value); o.value = o.value.replace(/^([^=]*=\s*)?[\s\S]*$/, (all, h) => (h || '') + (deg ? fmtNum(o.number * 180 / Math.PI) + '°' : fmtNum(o.number))); } }
         if (type === 'boolean') o.bool = safe(() => g.isDefined(name), false) ? safe(() => g.getValue(name), 0) === 1 : null;
         if (/^point/.test(type)) { o.x = num(g.getXcoord(name)); o.y = num(g.getYcoord(name)); if (type === 'point3d') o.z = num(g.getZcoord(name)); }
         if (!safe(() => g.isDefined(name), true)) o.undefined = true;
@@ -573,7 +642,8 @@
             const r = await run(ex);
             if (!r.labels.length) { entry.ok = false; entry.error = hint(r.error, ex); results.push(entry); continue; }
             entry.ok = true; okCount++;
-            const vals = r.labels.slice(0, 12).map((n) => readObject(n, per));
+            const vals = [];
+            for (const n of r.labels.slice(0, 12)) vals.push(await readObject(n, per));
             if (r.labels.length === 1) { const v = vals[0]; if (!target) delete v.name; Object.assign(entry, v); } else { entry.values = vals; if (r.labels.length > 12) entry.more = r.labels.length - 12; }
             results.push(entry);
         }
@@ -608,7 +678,7 @@
         const exprs = arg(input, 'expressions', 'strings', { req: true, min: 1, max: 30 });
         const numeric = arg(input, 'numeric', 'bool', { def: true });
         const digits = arg(input, 'digits', 'int', { min: 2, max: 60, def: 15 });
-        const xml0 = api().getXML();
+        const xml0 = api().getXML(), names0 = new Set(api().getAllObjectNames());
         const results = [];
         const per = Math.max(250, Math.floor(10000 / exprs.length / (numeric ? 2 : 1)));
         let okCount = 0;
@@ -629,6 +699,12 @@
             results.push(entry);
         }
         for (const r of results) delete r.full;
+        // The CAS can add objects late (an integration constant c_2 becomes a slider while
+        // Numeric(..., c_2) is evaluated, sometimes after casEval's own cleanup): sweep again.
+        // Only CAS constant names (c_1, c_{2}, k_1), so nothing the user made meanwhile is touched.
+        const sweep = () => { const g = api(), now = g.getAllObjectNames(); for (let i = now.length - 1; i >= 0; i--) if (!names0.has(now[i]) && /^[ck]_(\{\d+\}|\d+)$/.test(now[i])) safe(() => g.deleteObject(now[i])); };
+        sweep();
+        if (api().getXML() !== xml0) { await sleep(150); sweep(); }
         const edited = api().getXML() !== xml0;
         const first = results[0];
         return {
@@ -726,7 +802,7 @@
         if (!(b > a)) fail('"xmax" must be greater than "xmin".');
         const g = api();
         const { F, body } = await scratchFunction(spec, 'x');
-        const out = { function: tidy(safe(() => g.getValueString(F), spec)).replace(F, 'f'), interval: [a, b] };
+        const out = { function: (await fullValue(F, 600) || spec).replace(F, 'f'), interval: [a, b] };
         const pts = async (cmds) => {
             for (const c of cmds) {
                 const L = tmp();
@@ -748,8 +824,8 @@
         const D1 = tmp(), D2 = tmp();
         const d1 = await run(`${D1}(x)=Derivative(${F})`);
         const d2 = d1.labels.length ? await run(`${D2}(x)=Derivative(${F},2)`) : { labels: [] };
-        if (d1.labels.length) out.derivative = cut(tidy(g.getValueString(D1)).replace(/^[^=]*=\s*/, ''), 400);
-        if (d2.labels.length) out.second_derivative = cut(tidy(g.getValueString(D2)).replace(/^[^=]*=\s*/, ''), 400);
+        if (d1.labels.length) out.derivative = (await fullValue(D1, 600)).replace(/^[^=]*=\s*/, '');
+        if (d2.labels.length) out.second_derivative = (await fullValue(D2, 600)).replace(/^[^=]*=\s*/, '');
         // roots
         const inI = (q) => q.pts.every((p) => p[0] >= a - 1e-9 && p[0] <= b + 1e-9);
         // Root/Extremum with one argument only suit polynomials; with an interval given, trust only answers inside it.
@@ -774,7 +850,7 @@
         // asymptotes, intercept, limits, integral, range
         const AS = tmp();
         const as = await run(`${AS}={Asymptote(${F})}`);
-        if (as.labels.length) { const s = tidy(g.getValueString(AS)).replace(/^[^=]*=\s*/, ''); if (s && s !== '{}' && s !== '{{}}') out.asymptotes = cut(s, 300); }
+        if (as.labels.length) { const s = (await fullValue(AS, 400)).replace(/^[^=]*=\s*/, ''); if (s && s !== '{}' && s !== '{{}}') out.asymptotes = s; }
         const y0 = (await valueAt(F, [0]))[0];
         out.y_intercept = num(y0);
         const casBody = exists(spec.trim()) ? `${spec.trim()}(x)` : body;
@@ -818,8 +894,8 @@
             if (pv === true || dTrue) e.proof = 'proved';
             else if (pv === false || dFalse) e.proof = 'not_generally_true';
             else e.proof = 'undecided';
-            const conds = (det.match(/"([^"]*)"/g) || []).map((x) => x.slice(1, -1)).filter((x) => x && x !== '...');
-            if (dTrue && conds.length) e.fails_only_if = conds.slice(0, 8);
+            const conds = (det.match(/"([^"]*)"/g) || []).map((x) => x.slice(1, -1)).filter((x) => x && x !== '...' && x !== '…');
+            if (dTrue && conds.length) e.fails_only_if = conds.slice(0, 8).map(toEnglish); // in nb GeoGebra writes ErLike[A,B] for AreEqual[A,B]
             if (e.proof === 'proved') e.meaning = 'True for every position of the free points' + (conds.length ? ', except the degenerate cases in fails_only_if.' : '.');
             else if (e.proof === 'not_generally_true') e.meaning = e.holds_now ? 'True in the current drawing but not in general: it depends on where the free points are.' : 'False in general.';
             else e.meaning = 'GeoGebra\'s prover could not decide (statement not algebraic, too hard, or uses numbers instead of construction steps). holds_now is only a numeric check of the current drawing.';
@@ -885,7 +961,7 @@
             const r = await run(`${F}=${MODELS[m](P)}`);
             const e = { model: m };
             if (!r.labels.length || !safe(() => g.isDefined(F), false)) { e.error = r.labels.length ? 'undefined for this data (for example log or pow need positive values)' : hint(r.error); out.fits.push(e); continue; }
-            e.formula = cut(tidy(g.getValueString(F)).replace(/^[^=]*=\s*/, 'y = '), 300);
+            e.formula = (await fullValue(F, 400)).replace(/^[^=]*=\s*/, 'y = ');
             e.command = MODELS[m]('<list>');
             const R2 = tmp(), SE = tmp();
             const a = await run(`${R2}=RSquare(${P},${F})`), b = await run(`${SE}=SumSquaredErrors(${P},${F})`);
@@ -1130,26 +1206,103 @@
         await sel(view);
         try { return await fn(); } finally { await sel(lastView); }
     }
-    // Points on an object in world coordinates, for regions and highlights. Call inside scratch.
-    async function samplePath(name, n) {
-        const g = api();
-        const type = safe(() => g.getObjectType(name), '');
-        if (type === 'point') return { type, kind: 'point', pts: [[g.getXcoord(name), g.getYcoord(name)]] };
-        if (/3d|plane|sphere|quadric|surface|net|polyhedron|pyramid|prism|cone|cylinder/.test(type)) return { type, kind: 'none', pts: [] };
-        const L = tmp(), t = tmp();
+    // Where an object is drawn in Graphics 1, in world coordinates, computed in
+    // JS from small getValue expressions (x(Point(c, 0.25)), f(1.5),
+    // x(Vertex(poly, 2)), x(Corner(text, 1))) and XML, without adding objects
+    // and without GeoGebra lists. Returns { kind, pts, closed, unbounded, px, ms }:
+    // kind point | path | box | none; px: pts are screen pixels of Graphics 1;
+    // unbounded: the samples depend on the visible window (re-sample when it moves).
+    const valueOf = (expr) => { const v = safe(() => api().getValue(expr), NaN); return typeof v === 'number' && isFinite(v) ? v : null; };
+    const xyOf = (pt) => { const x = valueOf(`x(${pt})`); if (x == null) return null; const y = valueOf(`y(${pt})`); return y == null ? null : [x, y]; };
+    const POLY = /^(polygon|triangle|quadrilateral|pentagon|hexagon|polyline|penstroke)$/;
+    const UNBOUNDED = /^(line|ray|function|hyperbola|parabola|doubleline|parallellines|intersectinglines|conic|implicitpoly|implicitcurve|curvecartesian|locus)$/;
+    function geomOf(name, n) {
+        const g = api(), t0 = performance.now();
+        const type = String(safe(() => g.getObjectType(name), '')).toLowerCase();
+        const out = (o) => Object.assign({ type, pts: [], ms: Math.round(performance.now() - t0) }, o);
+        if (!type || /3d|plane|sphere|quadric|surface|net|polyhedron|pyramid|prism|cone|cylinder|cube|tetrahedron/.test(type)) return out({ kind: 'none', reason: '3D only' });
+        if (!safe(() => g.isDefined(name), true)) return out({ kind: 'none', reason: 'undefined' });
         const vb = bounds(1);
-        let r = { labels: [] }, closed = false;
-        if (type === 'function' && vb) r = await run(`${L}=Sequence((${t},${name}(${t})),${t},${N(vb.xmin)},${N(vb.xmax)},${N((vb.xmax - vb.xmin) / n)})`);
-        if (!r.labels.length) { r = await run(`${L}=Sequence(Point(${name},${t}),${t},0,1,${N(1 / n)})`); closed = /circle|ellipse|polygon|triangle|quadrilateral|pentagon|hexagon/.test(type); }
-        if (!r.labels.length) {
-            // texts, images, buttons: use a corner; numbers and lists have no place on the canvas
-            const c = await run(`${L}={Corner(${name},1)}`);
-            if (!c.labels.length) return { type, kind: 'none', pts: [] };
-            const p = (await listPoints(L)).filter(Boolean);
-            return { type, kind: p.length ? 'anchor' : 'none', pts: p };
+        if (type === 'point') { const x = safe(() => g.getXcoord(name), NaN), y = safe(() => g.getYcoord(name), NaN); return isFinite(x) && isFinite(y) ? out({ kind: 'point', pts: [[x, y]] }) : out({ kind: 'none', reason: 'undefined' }); }
+        const xml = safe(() => g.getXML(name), '') || '';
+        if (type === 'line' && vb) {
+            const m = /<coords x="([^"]+)" y="([^"]+)" z="([^"]+)"/.exec(xml);
+            if (!m) return out({ kind: 'none' });
+            const [a, b, c] = [+m[1], +m[2], +m[3]];
+            const padX = (vb.xmax - vb.xmin) * 0.1, padY = (vb.ymax - vb.ymin) * 0.1;
+            const X0 = vb.xmin - padX, X1 = vb.xmax + padX, Y0 = vb.ymin - padY, Y1 = vb.ymax + padY;
+            const hits = [];
+            if (Math.abs(b) > 1e-14) for (const x of [X0, X1]) { const y = -(a * x + c) / b; if (y >= Y0 && y <= Y1) hits.push([x, y]); }
+            if (Math.abs(a) > 1e-14) for (const y of [Y0, Y1]) { const x = -(b * y + c) / a; if (x >= X0 && x <= X1) hits.push([x, y]); }
+            if (hits.length < 2) return out({ kind: 'none', reason: 'outside the visible window' });
+            hits.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+            return out({ kind: 'path', pts: [hits[0], hits[hits.length - 1]], unbounded: true });
         }
-        const pts = await listPoints(L);
-        return { type, kind: 'path', closed, pts };
+        if (type === 'segment') { const p = xyOf(`Point(${name},0)`), q = xyOf(`Point(${name},1)`); return p && q ? out({ kind: 'path', pts: [p, q] }) : out({ kind: 'none' }); }
+        if (type === 'ray' && vb) {
+            const p = xyOf(`Point(${name},0)`), q = xyOf(`Point(${name},0.5)`);
+            if (!p || !q || (p[0] === q[0] && p[1] === q[1])) return out({ kind: 'none' });
+            const d = Math.hypot(q[0] - p[0], q[1] - p[1]), far = 3 * Math.hypot(vb.xmax - vb.xmin, vb.ymax - vb.ymin) + Math.hypot(p[0] - (vb.xmin + vb.xmax) / 2, p[1] - (vb.ymin + vb.ymax) / 2);
+            return out({ kind: 'path', pts: [p, [p[0] + (q[0] - p[0]) / d * far, p[1] + (q[1] - p[1]) / d * far]], unbounded: true });
+        }
+        if (type === 'vector') {
+            const vx = safe(() => g.getXcoord(name), NaN), vy = safe(() => g.getYcoord(name), NaN);
+            if (!isFinite(vx) || !isFinite(vy)) return out({ kind: 'none' });
+            let st = [0, 0];
+            const se = /<startPoint exp="([^"]+)"/.exec(xml), sc = /<startPoint x="([^"]+)" y="([^"]+)" z="([^"]+)"/.exec(xml);
+            if (se) st = xyOf(unxml(se[1])) || st; else if (sc && +sc[3]) st = [+sc[1] / +sc[3], +sc[2] / +sc[3]];
+            return out({ kind: 'path', pts: [st, [st[0] + vx, st[1] + vy]] });
+        }
+        if (POLY.test(type)) {
+            const pts = []; // getValue cannot read list lengths, so walk the vertices until one is undefined
+            for (let i = 1; i <= 400; i++) { const p = xyOf(`Vertex(${name},${i})`); if (!p) break; pts.push(p); }
+            if (pts.filter(Boolean).length >= 2) return out({ kind: 'path', pts, closed: type !== 'polyline' && type !== 'penstroke' });
+        }
+        if (type === 'function' && vb) {
+            const m = Math.max(n, 240), pts = [];
+            for (let i = 0; i <= m; i++) { const x = vb.xmin + (vb.xmax - vb.xmin) * i / m, y = valueOf(`${name}(${N(x)})`); pts.push(y == null ? null : [x, y]); }
+            return pts.some(Boolean) ? out({ kind: 'path', pts, unbounded: true, sampled: true }) : out({ kind: 'none', reason: 'undefined in the visible window' });
+        }
+        if (/^(text|image|button|textfield|boolean|numeric|angle|list|combobox|dropdown|inputbox)$/.test(type)) {
+            if (!safe(() => g.getVisible(name), false)) return out({ kind: 'none', reason: 'not shown in Graphics 1' });
+            const cs = [1, 2, 3, 4].map((k) => xyOf(`Corner(${name},${k})`)).filter(Boolean);
+            if (cs.length >= 2) return out({ kind: 'box', pts: cs });
+            // sliders, checkboxes, buttons and input boxes pinned to the screen: their XML has pixels
+            const sl = /<slider [^>]*\bx="([^"]+)" y="([^"]+)"[^>]*>/.exec(xml);
+            const abs = /<absoluteScreenLocation x="([^"]+)" y="([^"]+)"/.exec(xml);
+            const dim = /<dimensions width="([^"]+)" height="([^"]+)"/.exec(xml);
+            if (sl) {
+                const w = +(/\bwidth="([^"]+)"/.exec(sl[0]) || [0, 200])[1], horiz = !/horizontal="false"/.test(sl[0]), fixed = /fixed="true"/.test(sl[0]) || /absoluteScreenLocation/.test(xml);
+                const x = +sl[1], y = +sl[2];
+                if (fixed) return out({ kind: 'box', px: true, pts: horiz ? [[x - 8, y - 14], [x + w + 8, y + 14]] : [[x - 14, y - w - 8], [x + 14, y + 8]] });
+                if (vb) { const wx = w * vb.px.invXscale, wy = w * vb.px.invYscale; return out({ kind: 'box', pts: horiz ? [[x, y - 14 * vb.px.invYscale], [x + wx, y + 14 * vb.px.invYscale]] : [[x - 14 * vb.px.invXscale, y], [x + 14 * vb.px.invXscale, y + wy]] }); }
+            }
+            if (abs) { const x = +abs[1], y = +abs[2], w = dim ? +dim[1] : 40, h = dim ? +dim[2] : 28; return out({ kind: 'box', px: true, pts: [[x - 4, y - 4], [x + Math.max(w, 24) + 4, y + Math.max(h, 20) + 4]] }); }
+            return out({ kind: 'none', reason: type === 'numeric' || type === 'angle' ? 'a number not shown as a slider' : type === 'list' ? 'a list (highlight its elements by name)' : 'no position' });
+        }
+        if ((type === 'circle' || type === 'ellipse')) {
+            // exact from the conic matrix: A0 x² + A1 y² + A2 + 2 A3 xy + 2 A4 x + 2 A5 y = 0
+            const mm = /<matrix A0="([^"]+)" A1="([^"]+)" A2="([^"]+)" A3="([^"]+)" A4="([^"]+)" A5="([^"]+)"/.exec(xml);
+            if (mm) {
+                const [A0, A1, A2, A3, A4, A5] = mm.slice(1).map(Number);
+                const det = A0 * A1 - A3 * A3;
+                if (det > 0) {
+                    const cx = (-A4 * A1 + A5 * A3) / det, cy = (-A5 * A0 + A4 * A3) / det, k = A2 + A4 * cx + A5 * cy;
+                    const tr = (A0 + A1) / 2, dd = Math.sqrt(Math.max(0, ((A0 - A1) / 2) ** 2 + A3 * A3)), l1 = tr + dd, l2 = tr - dd;
+                    const ang = 0.5 * Math.atan2(2 * A3, A0 - A1), ux = Math.cos(ang), uy = Math.sin(ang);
+                    if (-k / l1 > 0 && -k / l2 > 0) {
+                        const a = Math.sqrt(-k / l1), b = Math.sqrt(-k / l2), m = Math.max(48, n), pts = [];
+                        for (let i = 0; i < m; i++) { const t = 2 * Math.PI * i / m, p = a * Math.cos(t), q = b * Math.sin(t); pts.push([cx + p * ux - q * uy, cy + p * uy + q * ux]); }
+                        return out({ kind: 'path', pts, closed: true });
+                    }
+                }
+            }
+        }
+        // conics, arcs, curves, loci, implicit curves: walk the path parameter
+        const m = Math.max(24, n), pts = [];
+        for (let i = 0; i <= m; i++) pts.push(xyOf(`Point(${name},${N(i / m)})`));
+        if (pts.filter(Boolean).length >= 2) return out({ kind: 'path', pts, closed: /^(circle|ellipse)$/.test(type), unbounded: UNBOUNDED.test(type), sampled: true });
+        return out({ kind: 'none', reason: 'not a drawn path' });
     }
     def('export_view', async (input) => {
         noExtra(input, ['view', 'objects', 'region', 'padding', 'scale']);
@@ -1177,31 +1330,46 @@
             box = { x0: region.xmin, x1: region.xmax, y0: region.ymin, y1: region.ymax };
         } else if (objects && objects.length) {
             const vb = bounds(1);
-            await readOnlyQuiet(async () => {
-                for (const n of objects) {
-                    if (!exists(n)) { missing.push(n); continue; }
-                    const s = await samplePath(n, 60);
-                    const unbounded = /line|ray|function|hyperbola|parabola|curve|implicit|locus/.test(s.type);
-                    for (const p of s.pts) {
-                        if (!p || !isFinite(p[0]) || !isFinite(p[1])) continue;
-                        if (unbounded && vb && (p[0] < vb.xmin || p[0] > vb.xmax || p[1] < vb.ymin || p[1] > vb.ymax)) continue;
-                        if (!box) box = { x0: p[0], x1: p[0], y0: p[1], y1: p[1] };
-                        else { box.x0 = Math.min(box.x0, p[0]); box.x1 = Math.max(box.x1, p[0]); box.y0 = Math.min(box.y0, p[1]); box.y1 = Math.max(box.y1, p[1]); }
-                    }
+            const toWorld = (p) => [v.xMin + p[0] * v.invXscale, v.yMin + (v.height - p[1]) * v.invYscale];
+            for (const n of objects) {
+                if (!exists(n)) { missing.push(n); continue; }
+                const s = geomOf(n, 60);
+                for (let p of s.pts) {
+                    if (!p || !isFinite(p[0]) || !isFinite(p[1])) continue;
+                    if (s.px) p = toWorld(p);
+                    if (s.unbounded && vb && (p[0] < vb.xmin || p[0] > vb.xmax || p[1] < vb.ymin || p[1] > vb.ymax)) continue;
+                    if (!box) box = { x0: p[0], x1: p[0], y0: p[1], y1: p[1] };
+                    else { box.x0 = Math.min(box.x0, p[0]); box.x1 = Math.max(box.x1, p[0]); box.y0 = Math.min(box.y0, p[1]); box.y1 = Math.max(box.y1, p[1]); }
                 }
-            });
+            }
             if (!box) fail(`None of these objects has a position in Graphics 1: ${objects.join(', ')}.` + (missing.length ? ` Not found: ${missing.join(', ')}.` : ''));
             const w = box.x1 - box.x0, h = box.y1 - box.y0;
             const minW = v.invXscale * 60, minH = v.invYscale * 60;
             const px = Math.max(w, minW) * padding + (w < minW ? (minW - w) / 2 : 0), py = Math.max(h, minH) * padding + (h < minH ? (minH - h) / 2 : 0);
+            const vis = bounds(1), inside = vis && box.x0 >= vis.xmin && box.x1 <= vis.xmax && box.y0 >= vis.ymin && box.y1 <= vis.ymax;
             box = { x0: box.x0 - px, x1: box.x1 + px, y0: box.y0 - py, y1: box.y1 + py };
+            if (inside) box = { x0: Math.max(vis.xmin, box.x0), x1: Math.min(vis.xmax, box.x1), y0: Math.max(vis.ymin, box.y0), y1: Math.min(vis.ymax, box.y1) };
         }
         const W = v ? v.width : 800, H = v ? v.height : 600;
-        const scale = Math.max(0.25, Math.min(scaleIn, 2000 / Math.max(W, H)));
+        const scale = Math.max(0.25, Math.min(scaleIn, 4000 / Math.max(W, H)));
         let png = '', shown = null;
         aiDepth++;
         try {
-            if (box) {
+            const vis = bounds(1);
+            if (box && vis && box.x0 >= vis.xmin - 1e-9 && box.x1 <= vis.xmax + 1e-9 && box.y0 >= vis.ymin - 1e-9 && box.y1 <= vis.ymax + 1e-9) {
+                // Inside the visible window: export the whole view sharper and crop. The user's
+                // view is never touched (setCoordSystem would drift its scale by a rounding error).
+                const pxW = (box.x1 - box.x0) / v.invXscale, pxH = (box.y1 - box.y0) / v.invYscale;
+                const s = Math.max(0.5, Math.min(4, Math.max(scaleIn, 1400 / Math.max(pxW, pxH, 1)), 5000 / Math.max(W, H)));
+                const full = await loadImage(stripPng(g.getPNGBase64(s, false, 72)));
+                const kx = full.naturalWidth / W, ky = full.naturalHeight / H;
+                const c = document.createElement('canvas');
+                c.width = Math.max(1, Math.round(pxW * kx)); c.height = Math.max(1, Math.round(pxH * ky));
+                c.getContext('2d').drawImage(full, (box.x0 - vis.xmin) / v.invXscale * kx, (vis.ymax - box.y1) / v.invYscale * ky, pxW * kx, pxH * ky, 0, 0, c.width, c.height);
+                png = stripPng(c.toDataURL('image/png'));
+                shown = { xmin: r4(box.x0), xmax: r4(box.x1), ymin: r4(box.y0), ymax: r4(box.y1) };
+            } else if (box) {
+                // Outside the visible window: move the view for the picture and back.
                 // Keep the user's axis ratio: grow the box to the view's shape.
                 const k = v.invXscale / v.invYscale;
                 let w = box.x1 - box.x0, h = box.y1 - box.y0;
@@ -1229,8 +1397,6 @@
         const text = `${what}` + (shown ? ` showing x ${shown.xmin} to ${shown.xmax}, y ${shown.ymin} to ${shown.ymax}` : '') + (box ? ' (zoomed for this picture only; the user\'s view is unchanged)' : '') + (missing.length ? `. Not found: ${missing.join(', ')}` : '') + '.';
         return { ok: true, image: png, result: text, summary: box ? `Zoomed picture${objects ? ' of ' + short(objects.join(', '), 40) : ''}` : what };
     });
-    // scratch without the XML comparison (used inside tools that do their own bookkeeping)
-    const readOnlyQuiet = (fn) => scratch(fn);
 
     def('filmstrip', async (input) => {
         noExtra(input, ['object', 'values', 'from', 'to', 'frames', 'scale']);
@@ -1379,19 +1545,28 @@
             const m = new RegExp('<' + lang + '\\b([^>]*)/>').exec(xml);
             if (!m) continue;
             const v = /\bval="([^"]*)"/.exec(m[1]), u = /\bonUpdate="([^"]*)"/.exec(m[1]);
-            if (v && v[1]) out.click = { language: lang, script: unxml(v[1]) };
-            if (u && u[1]) out.update = { language: lang, script: unxml(u[1]) };
+            // a blank script (one space) is how a script is removed: GeoGebra ignores empty ones
+            if (v && unxml(v[1]).trim()) out.click = { language: lang, script: unxml(v[1]) };
+            if (u && unxml(u[1]).trim()) out.update = { language: lang, script: unxml(u[1]) };
         }
         return out;
     }
+    // GeoGebra merges element XML and its reader skips empty script attributes,
+    // so neither a dropped tag nor val="" removes a script (the old one stays).
+    // A script of one space is accepted and does nothing: that is the removal.
+    // (A true removal needs a whole-file setXML: slow on big files, resets
+    // selection, re-runs the CAS view. Not worth it for an inert blank.)
     function writeScript(name, on, language, script) {
-        const cur = readScripts(name);
+        const before = readScripts(name);
+        const cur = Object.assign({}, before);
         if (script) cur[on] = { language, script }; else delete cur[on];
         return mergeElement(name, (xml) => {
             for (const lang of ['ggbscript', 'javascript']) {
-                // GeoGebra merges XML, so a dropped tag keeps the old script: write empty attributes instead.
-                const click = cur.click && cur.click.language === lang ? xmlEsc(cur.click.script) : '';
-                const upd = cur.update && cur.update.language === lang ? xmlEsc(cur.update.script) : '';
+                const attr = (slot) => {
+                    if (cur[slot]) return cur[slot].language === lang ? xmlEsc(cur[slot].script) : '';
+                    return before[slot] && before[slot].language === lang ? ' ' : '';
+                };
+                const click = attr('click'), upd = attr('update');
                 xml = setTag(xml, lang, click || upd || new RegExp('<' + lang + '\\b').test(xml) ? `val="${click}" onUpdate="${upd}"` : null);
             }
             return xml;
@@ -1403,15 +1578,15 @@
         const on = arg(input, 'on', 'enum', { of: ['click', 'update'], req: true });
         const language = arg(input, 'language', 'enum', { of: ['ggbscript', 'javascript'], def: 'ggbscript' });
         const script = arg(input, 'script', 'string', { req: true, empty: true, max: 6000 });
-        if (!script.trim()) fail('An empty script is not accepted: removing scripts does not work in this GeoGebra build. Replace the script with another one instead.');
         if (!exists(name)) fail(`No object named "${name}".`);
+        if (!script.trim() && !readScripts(name)[on]) return { ok: true, result: { name, scripts: readScripts(name), note: `"${name}" has no ${on} script.` }, summary: `No ${on} script on ${name}` };
         aiDepth++;
         let changed;
         try { changed = writeScript(name, on, language, script.trim()); } finally { aiDepth--; aiUntil = Date.now() + 80; }
         const now = readScripts(name);
         const okNow = script.trim() ? !!(now[on] && now[on].script === script.trim() && now[on].language === language) : !now[on];
         if (!okNow) return bad(`GeoGebra did not keep the ${on} script on "${name}". Scripts now: ${JSON.stringify(now).slice(0, 300)}`);
-        return { ok: true, edited: changed, result: { name, scripts: now, note: script.trim() ? (on === 'click' ? 'Runs when the user clicks the object. Test it with run_commands ["RunClickScript(' + name + ')"].' : 'Runs every time the object changes. Avoid scripts that change the object itself (endless loop).') : 'Script removed.' }, summary: script.trim() ? `${on} script on ${name}` : `Removed ${on} script from ${name}` };
+        return { ok: true, edited: changed, result: { name, scripts: now, note: script.trim() ? (on === 'click' ? 'Runs when the user clicks the object. Test it with run_commands ["RunClickScript(' + name + ')"].' : 'Runs every time the object changes. Avoid scripts that change the object itself (endless loop).') : 'Script removed (GeoGebra keeps an empty script slot that does nothing).' }, summary: script.trim() ? `${on} script on ${name}` : `Removed ${on} script from ${name}` };
     });
 
     async function placeAbsolute(name, x, y) {
@@ -1526,7 +1701,7 @@
             if (t === 'point') pos = `${near}+(${N(dx)},${N(dy)})`;
             else {
                 let anchor = null;
-                await scratch(async () => { const s = await samplePath(near, 40); const p = s.pts.filter((q) => q && isFinite(q[0]) && isFinite(q[1]) && (!vb || (q[0] >= vb.xmin && q[0] <= vb.xmax && q[1] >= vb.ymin && q[1] <= vb.ymax))); if (p.length) anchor = p[Math.floor(p.length / 2)]; });
+                { const s = geomOf(near, 40); const p = s.px ? [] : s.pts.filter((q) => q && isFinite(q[0]) && isFinite(q[1]) && (!vb || (q[0] >= vb.xmin && q[0] <= vb.xmax && q[1] >= vb.ymin && q[1] <= vb.ymax))); if (p.length) anchor = p[Math.floor(p.length / 2)]; }
                 if (!anchor) fail(`"${near}" has no visible position in Graphics 1 to put a text next to. Use "at" or "corner".`);
                 pos = `(${N(r4(anchor[0] + dx))},${N(r4(anchor[1] + dy))})`;
             }
@@ -1752,7 +1927,19 @@
         result.note = 'events: what the user did by hand since the last AI turn ended, oldest first (the AI\'s own edits are left out). "changed" on a point means it was dragged.';
         return { ok: true, result, summary: `${plural(a.events.length, 'user action')}, ${sel.length} selected` };
     });
-    // One short paragraph for the <context> block of a new turn (the panel may add it).
+    // One short paragraph for the <context> block of a new turn (the panel or core
+    // may add it): what is selected, what the user changed since the AI's last
+    // turn, their last few actions and the active tool. '' when there is nothing.
+    const EV_TEXT = {
+        added: (e) => `made ${e.name}${e.type ? ' (' + e.type + ')' : ''}`,
+        deleted: (e) => `deleted ${e.name}`,
+        changed: (e) => `${/^point|vector/.test(safe(() => api().getObjectType(e.name), '')) ? 'moved' : 'changed'} ${e.name} to ${short(String(e.to || '').replace(/^[^=:]*[=:]\s*/, ''), 40)}`,
+        renamed: (e) => `renamed ${e.from} to ${e.name}`,
+        selected: (e) => `selected ${short((e.names || []).join(', '), 60)}`,
+        clicked: (e) => `clicked ${e.name}`,
+        undo: () => 'pressed undo', redo: () => 'pressed redo',
+        cleared: () => 'opened or started a new file',
+    };
     Ext.context = () => {
         if (!ready()) return '';
         hook();
@@ -1760,24 +1947,31 @@
         const parts = [];
         const sel = [...selection].filter(exists);
         if (sel.length) parts.push('Selected by the user: ' + short(sel.join(', '), 160) + '.');
-        const a = activity(8);
+        const a = activity(12);
         if (a.net && !a.net.same) {
             const c = a.net.counts, bits = [];
             if (c.added) bits.push(`added ${short(a.net.added.map((x) => x.name).join(', '), 100)}`);
             if (c.removed) bits.push(`deleted ${short(a.net.removed.map((x) => x.name).join(', '), 100)}`);
             if (c.changed) bits.push(`changed ${short(a.net.changed.map((x) => x.name).join(', '), 100)}`);
-            parts.push('Since your last turn the user ' + bits.join('; ') + ' (user_activity has the details).');
+            if (bits.length) parts.push('Since your last turn the user ' + bits.join('; ') + '.');
         }
+        const recent = a.events.filter((e) => EV_TEXT[e.kind]).slice(-4);
+        if (recent.length) parts.push('Their last actions, oldest first: ' + short(recent.map((e) => EV_TEXT[e.kind](e) + (e.seconds_ago > 1 ? ` (${e.seconds_ago} s ago)` : '')).join('; '), 320) + '. user_activity has the details.');
         const mode = safe(() => g.getMode(), 0);
         if (mode) parts.push('Active tool: ' + (safe(() => g.getToolName(mode), '') || mode) + '.');
         return parts.join(' ');
     };
 
     // ---------- on-canvas layer: pointing, highlighting, waiting ----------
+    // An SVG over Graphics 1. A ticker (every 120 ms, only while something is
+    // shown and the page is visible) follows the view and the objects: points
+    // every tick, other shapes re-sampled when they change, within a small time
+    // budget per tick so a drag never stalls the page.
     let layer = null, svg = null, ticker = null;
-    const marks = []; // { name, kind, pts, until, el }
-    let noteEl = null, noteAnchor = null, waitEl = null;
+    const marks = []; // { name, geo, sig, until, el, hidden }
+    let noteEl = null, waitEl = null;
     const SVGNS = 'http://www.w3.org/2000/svg';
+    const TICK_MS = 120, TICK_BUDGET_MS = 24;
     function ensureLayer() {
         if (layer && layer.isConnected) return layer;
         layer = document.createElement('div');
@@ -1789,42 +1983,78 @@
         return layer;
     }
     const toPx = (v, p) => [(p[0] - v.xMin) / v.invXscale, v.height - (p[1] - v.yMin) / v.invYscale];
+    const viewSig = (v) => v ? [v.xMin, v.yMin, v.invXscale, v.invYscale, v.width, v.height].map((x) => +(+x).toPrecision(9)).join() : '';
+    // Changes when the shape changes. The value text alone misses moves that keep
+    // it (a dragged segment keeps its length, a text its content), so add a probe point.
+    function markSig(m, vs) {
+        const g = api(), n = m.name, geo = m.geo || {}, type = geo.type || '';
+        let sig = safe(() => g.getValueString(n), '');
+        if (geo.kind === 'box') sig += '|' + (geo.px ? hash(safe(() => g.getXML(n), '')) : JSON.stringify(xyOf(`Corner(${n},1)`)));
+        else if (POLY.test(type)) sig += '|' + JSON.stringify(xyOf(`Vertex(${n},1)`));
+        else if (/^(segment|ray|locus|curvecartesian|conicpart|arc|sector)$/.test(type)) sig += '|' + JSON.stringify(xyOf(`Point(${n},0)`));
+        else if (type === 'vector') sig += '|' + (/<startPoint[^>]*>/.exec(safe(() => g.getXML(n), '')) || [''])[0];
+        return sig + (geo.unbounded ? '|' + vs : '');
+    }
+    function pathD(v, m) {
+        const geo = m.geo;
+        if (geo.kind === 'box') {
+            const P = geo.pts.map((q) => (geo.px ? q : toPx(v, q)));
+            const xs = P.map((q) => q[0]), ys = P.map((q) => q[1]);
+            const x0 = Math.min(...xs) - 6, x1 = Math.max(...xs) + 6, y0 = Math.min(...ys) - 6, y1 = Math.max(...ys) + 6, r = 8;
+            return { d: `M${x0 + r} ${y0}H${x1 - r}Q${x1} ${y0} ${x1} ${y0 + r}V${y1 - r}Q${x1} ${y1} ${x1 - r} ${y1}H${x0 + r}Q${x0} ${y1} ${x0} ${y1 - r}V${y0 + r}Q${x0} ${y0} ${x0 + r} ${y0}Z`, mid: [x1, y0] };
+        }
+        let d = '', pen = false, prev = null;
+        const inside = [], jump = Math.max(v.width, v.height) * 0.6;
+        for (const q of geo.pts) {
+            if (!q || !isFinite(q[0]) || !isFinite(q[1])) { pen = false; prev = null; continue; }
+            const p = toPx(v, q);
+            if (Math.abs(p[0]) > 20000 || Math.abs(p[1]) > 20000) { pen = false; prev = null; continue; }
+            if (geo.sampled && prev && Math.hypot(p[0] - prev[0], p[1] - prev[1]) > jump) pen = false; // branch change of a hyperbola, pole of a function
+            d += (pen ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1);
+            pen = true; prev = p;
+            if (p[0] > 8 && p[0] < v.width - 8 && p[1] > 8 && p[1] < v.height - 8) inside.push(p);
+        }
+        if (geo.closed && d) d += 'Z';
+        return { d: d || 'M0 0', mid: inside.length ? inside[Math.floor(inside.length / 2)] : null };
+    }
     function draw() {
         const g = api();
         const now = Date.now();
         for (let i = marks.length - 1; i >= 0; i--) if (marks[i].until < now || !exists(marks[i].name)) { marks[i].el.remove(); marks.splice(i, 1); }
         if (!marks.length && noteEl) { noteEl.remove(); noteEl = null; }
-        if (!marks.length && !waitEl) { if (ticker) { clearInterval(ticker); ticker = null; } if (layer) layer.style.display = 'none'; return; }
+        if (!marks.length && !waitEl) { stopTicker(); if (layer) layer.style.display = 'none'; return; }
         const v = viewProps(1);
         if (!v || !layer) { if (layer) layer.style.display = 'none'; return; }
         layer.style.display = '';
         layer.style.left = v.left + 'px'; layer.style.top = v.top + 'px'; layer.style.width = v.width + 'px'; layer.style.height = v.height + 'px';
         svg.setAttribute('viewBox', `0 0 ${v.width} ${v.height}`);
-        let anchorPx = null;
+        const vs = viewSig(v), t0 = performance.now();
+        let anchorPx = null, resampled = 0;
         for (const m of marks) {
-            if (m.kind === 'point') {
-                const p = toPx(v, [safe(() => g.getXcoord(m.name), 0), safe(() => g.getYcoord(m.name), 0)]);
-                for (const c of m.el.querySelectorAll('circle')) { c.setAttribute('cx', p[0]); c.setAttribute('cy', p[1]); }
+            if (m.geo.kind === 'point') {
+                const x = safe(() => g.getXcoord(m.name), NaN), y = safe(() => g.getYcoord(m.name), NaN);
+                if (!isFinite(x) || !isFinite(y)) { m.el.style.display = 'none'; continue; }
+                const p = toPx(v, [x, y]);
+                m.el.style.display = '';
+                for (const c of m.el.querySelectorAll('circle')) { c.setAttribute('cx', p[0].toFixed(1)); c.setAttribute('cy', p[1].toFixed(1)); }
                 if (!anchorPx) anchorPx = p;
-            } else {
-                if (m.value !== safe(() => g.getValueString(m.name), m.value)) { m.until = 0; continue; } // it moved: drop the stale outline
-                let d = '', pen = false, mid = null;
-                const inside = [];
-                for (const q of m.pts) {
-                    if (!q || !isFinite(q[0]) || !isFinite(q[1])) { pen = false; continue; }
-                    const p = toPx(v, q);
-                    if (Math.abs(p[0]) > 20000 || Math.abs(p[1]) > 20000) { pen = false; continue; }
-                    d += (pen ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1);
-                    pen = true;
-                    if (p[0] > 8 && p[0] < v.width - 8 && p[1] > 8 && p[1] < v.height - 8) inside.push(p);
-                }
-                if (m.closed && d) d += 'Z';
-                if (inside.length) mid = inside[Math.floor(inside.length / 2)];
-                for (const path of m.el.querySelectorAll('path')) path.setAttribute('d', d || 'M0 0');
-                const dot = m.el.querySelector('circle');
-                if (dot) { if (m.kind === 'anchor' && inside.length) { dot.setAttribute('cx', inside[0][0]); dot.setAttribute('cy', inside[0][1]); dot.style.display = ''; } else dot.style.display = 'none'; }
-                if (!anchorPx && mid) anchorPx = mid;
+                continue;
             }
+            const sig = markSig(m, vs);
+            if (sig !== m.sig) {
+                // it moved or the view moved: re-sample within the tick's budget (always at
+                // least one shape per tick, so a slow one still catches up), else hide it until then
+                if (resampled && performance.now() - t0 + Math.max(2, m.geo.ms) > TICK_BUDGET_MS) { m.el.style.display = 'none'; continue; }
+                resampled++;
+                const geo = geomOf(m.name, 120);
+                m.sig = sig;
+                if (geo.kind === 'none') { m.until = 0; continue; }
+                m.geo = geo;
+                m.d = null;
+            }
+            if (m.d == null || m.vs !== vs) { const r = pathD(v, m); m.d = r.d; m.mid = r.mid; m.vs = vs; for (const path of m.el.querySelectorAll('path')) path.setAttribute('d', m.d); }
+            m.el.style.display = '';
+            if (!anchorPx && m.mid) anchorPx = m.mid;
         }
         if (noteEl) {
             const a = anchorPx || [v.width / 2, 40];
@@ -1836,8 +2066,12 @@
             noteEl.style.top = Math.max(8, Math.min(v.height - h - 8, y)) + 'px';
         }
     }
-    function startTicker() { ensureLayer(); if (!ticker) ticker = setInterval(draw, 120); draw(); }
-    function clearMarks() { for (const m of marks) m.el.remove(); marks.length = 0; if (noteEl) { noteEl.remove(); noteEl = null; } draw(); }
+    function stopTicker() { if (ticker) { clearInterval(ticker); ticker = null; } }
+    function startTicker() { ensureLayer(); if (!ticker) ticker = setInterval(() => safe(draw), TICK_MS); safe(draw); }
+    // When the window is minimised or on another Space nothing needs drawing: stop the ticker, catch up on return.
+    // (The hidden test app starts hidden and never sends this event, so the ticker still runs there.)
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') stopTicker(); else if (marks.length || waitEl) startTicker(); });
+    function clearMarks() { for (const m of marks) m.el.remove(); marks.length = 0; if (noteEl) { noteEl.remove(); noteEl = null; } safe(draw); }
     Ext.clearHighlights = clearMarks;
     def('highlight', async (input) => {
         noExtra(input, ['objects', 'note', 'seconds', 'clear']);
@@ -1854,33 +2088,30 @@
         clearMarks();
         ensureLayer();
         const shown = [], unplaced = [];
-        const xml0 = g.getXML();
-        await scratch(async () => {
-            for (const n of objects) {
-                if (!exists(n)) continue;
-                const s = await samplePath(n, 120);
-                const usable = s.pts.filter((p) => p && isFinite(p[0]) && isFinite(p[1]));
-                if (s.kind === 'none' || !usable.length || !safe(() => g.getVisible(n), true)) { unplaced.push(n); continue; }
-                const el = document.createElementNS(SVGNS, 'g');
-                el.setAttribute('class', 'gsx-mark');
-                if (s.kind === 'point') el.innerHTML = '<circle class="gsx-ring" r="13"/><circle class="gsx-pulse" r="13"/>';
-                else if (s.kind === 'anchor') el.innerHTML = '<circle class="gsx-ring" r="13"/>';
-                else el.innerHTML = '<path class="gsx-glow"/><path class="gsx-trace"/>';
-                svg.append(el);
-                marks.push({ name: n, kind: s.kind, pts: s.pts, closed: s.closed, until: Date.now() + seconds * 1000, el, value: null });
-                shown.push(n);
-            }
-        });
-        for (const m of marks) m.value = safe(() => g.getValueString(m.name), '');
+        const vs = viewSig(viewProps(1));
+        for (const n of objects) {
+            if (!exists(n)) continue;
+            const geo = geomOf(n, 120);
+            const usable = geo.pts.filter((p) => p && isFinite(p[0]) && isFinite(p[1]));
+            if (geo.kind === 'none' || !usable.length || !safe(() => g.getVisible(n), true)) { unplaced.push(geo.reason ? `${n} (${geo.reason})` : `${n} (hidden)`); continue; }
+            const el = document.createElementNS(SVGNS, 'g');
+            el.setAttribute('class', 'gsx-mark');
+            if (geo.kind === 'point') el.innerHTML = '<circle class="gsx-ring" r="13"/><circle class="gsx-pulse" r="13"/>';
+            else el.innerHTML = '<path class="gsx-glow"/><path class="gsx-trace"/>';
+            svg.append(el);
+            const m = { name: n, geo, until: Date.now() + seconds * 1000, el };
+            m.sig = markSig(m, vs);
+            marks.push(m);
+            shown.push(n);
+        }
         if (note && shown.length) { noteEl = document.createElement('div'); noteEl.className = 'gsx-note'; noteEl.textContent = note; layer.append(noteEl); }
         startTicker();
-        const edited = g.getXML() !== xml0;
-        if (!shown.length) return bad(`None of these can be marked in Graphics 1 (hidden, undefined, 3D only or not a drawn object): ${unplaced.join(', ')}.`);
+        if (!shown.length) return bad(`None of these can be marked in Graphics 1: ${unplaced.join(', ')}.`);
         const result = { highlighted: shown, seconds };
         if (unplaced.length) result.not_drawn = unplaced;
         if (missing.length) result.not_found = missing;
-        result.note = 'A glowing outline (or ring for points) is over these in Graphics 1' + (note ? ', with your note beside it' : '') + '. It fades by itself and is not part of the construction.';
-        return { ok: true, edited: edited || undefined, result, summary: `Pointing at ${short(shown.join(', '), 60)}` };
+        result.note = 'A glowing outline (a ring for points, a frame for texts and controls) is over these in Graphics 1' + (note ? ', with your note beside it' : '') + '. It follows them when they move, fades by itself and is not part of the construction.';
+        return { ok: true, result, summary: `Pointing at ${short(shown.join(', '), 60)}` };
     });
 
     // ---------- waiting for the user ----------
@@ -1907,7 +2138,7 @@
         const wantType = type ? (TYPE_ALIAS[type.toLowerCase()] || type.toLowerCase()) : null;
         const test = async () => {
             let v = null;
-            await scratch(async () => { const B = tmp(); const r = await run(`${B}=(${condition})`); if (!r.labels.length) v = { error: hint(r.error) }; else if (g.getObjectType(B) !== 'boolean') v = { error: 'not a true/false expression' }; else v = { value: safe(() => g.isDefined(B), false) && g.getValue(B) === 1 }; });
+            await exclusive(() => scratch(async () => { const B = tmp(); const r = await run(`${B}=(${condition})`); if (!r.labels.length) v = { error: hint(r.error) }; else if (g.getObjectType(B) !== 'boolean') v = { error: 'not a true/false expression' }; else v = { value: safe(() => g.isDefined(B), false) && g.getValue(B) === 1 }; }));
             return v;
         };
         if (until === 'condition') {
