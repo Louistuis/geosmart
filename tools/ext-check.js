@@ -83,6 +83,7 @@
         await t('prove: theorem, non-theorem, bad input', async () => {
             const r = await run('prove', { statements: ['AreParallel(l1,l2)', 'ArePerpendicular(l1,l2)', 'A=(1,1)'] });
             must(r.ok && r.result[0].proof === 'proved' && r.result[0].holds_now === true && r.result[1].proof === 'not_generally_true' && r.result[2].error, J(r.result));
+            must(!r.result[0].fails_only_if || r.result[0].fails_only_if.every((c) => /^(Are|[A-Z]\w*\[)/.test(c) && !/ErLike/.test(c)), 'conditions not in English: ' + J(r.result[0].fails_only_if));
             return r.summary + (r.result[0].fails_only_if ? ' unless ' + r.result[0].fails_only_if.join(';') : '');
         });
         await t('fit_data: inline points and models', async () => {

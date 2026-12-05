@@ -678,7 +678,7 @@
         const exprs = arg(input, 'expressions', 'strings', { req: true, min: 1, max: 30 });
         const numeric = arg(input, 'numeric', 'bool', { def: true });
         const digits = arg(input, 'digits', 'int', { min: 2, max: 60, def: 15 });
-        const xml0 = api().getXML();
+        const xml0 = api().getXML(), names0 = new Set(api().getAllObjectNames());
         const results = [];
         const per = Math.max(250, Math.floor(10000 / exprs.length / (numeric ? 2 : 1)));
         let okCount = 0;
@@ -699,6 +699,12 @@
             results.push(entry);
         }
         for (const r of results) delete r.full;
+        // The CAS can add objects late (an integration constant c_2 becomes a slider while
+        // Numeric(..., c_2) is evaluated, sometimes after casEval's own cleanup): sweep again.
+        // Only CAS constant names (c_1, c_{2}, k_1), so nothing the user made meanwhile is touched.
+        const sweep = () => { const g = api(), now = g.getAllObjectNames(); for (let i = now.length - 1; i >= 0; i--) if (!names0.has(now[i]) && /^[ck]_(\{\d+\}|\d+)$/.test(now[i])) safe(() => g.deleteObject(now[i])); };
+        sweep();
+        if (api().getXML() !== xml0) { await sleep(150); sweep(); }
         const edited = api().getXML() !== xml0;
         const first = results[0];
         return {
@@ -889,7 +895,7 @@
             else if (pv === false || dFalse) e.proof = 'not_generally_true';
             else e.proof = 'undecided';
             const conds = (det.match(/"([^"]*)"/g) || []).map((x) => x.slice(1, -1)).filter((x) => x && x !== '...' && x !== '…');
-            if (dTrue && conds.length) e.fails_only_if = conds.slice(0, 8);
+            if (dTrue && conds.length) e.fails_only_if = conds.slice(0, 8).map(toEnglish); // in nb GeoGebra writes ErLike[A,B] for AreEqual[A,B]
             if (e.proof === 'proved') e.meaning = 'True for every position of the free points' + (conds.length ? ', except the degenerate cases in fails_only_if.' : '.');
             else if (e.proof === 'not_generally_true') e.meaning = e.holds_now ? 'True in the current drawing but not in general: it depends on where the free points are.' : 'False in general.';
             else e.meaning = 'GeoGebra\'s prover could not decide (statement not algebraic, too hard, or uses numbers instead of construction steps). holds_now is only a numeric check of the current drawing.';
