@@ -59,7 +59,7 @@ function make({ id, name, plan, getToken }) {
         },
     };
 
-    async function once({ key, settings, tools, system, hist, signal, emit, usage }, effort) {
+    async function once({ key, settings, tools, system, hist, signal, emit, usage, cacheKey }, effort) {
         const token = plan ? await getToken() : key;
         const fns = tools.map((t) => ({ type: 'function', name: t.name, description: t.description, parameters: t.input_schema, strict: false }));
         const body = {
@@ -73,6 +73,10 @@ function make({ id, name, plan, getToken }) {
             stream: true,
             parallel_tool_calls: true,
         };
+        // OpenAI caches long prompt prefixes by itself. The front of every
+        // request (developer prompt, tools) is the same each step; one random
+        // key per conversation keeps its steps on the same cache.
+        if (cacheKey) body.prompt_cache_key = cacheKey;
         if (!plan) body.max_output_tokens = 32000;
         const res = await postStream(`${BASE()}/responses`, { authorization: 'Bearer ' + token }, body, signal);
         let final = null, failed = null;

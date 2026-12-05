@@ -95,9 +95,23 @@ const hdr = (o) => new Headers(o);
         { role: 'model', parts: [{ functionCall: { id: 'c', name: 'look', args: {} } }] },
         { role: 'user', parts: [{ functionResponse: { id: 'c', name: 'look', response: { result: 'r' } } }] },
     ];
-    const r = H.compact('gemini', gh);
+    let r = H.compact('gemini', gh);
+    ok('below the slack nothing old changes (cache prefix stays)', r.due === false && r.trimmed === 0 && gh[2].parts[0].functionResponse.response.error.length === 30000, r);
+    r = H.compact('gemini', gh, { slack: 0 });
     ok('gemini: old error trimmed in its own field', r.trimmed === 1 && /\[trimmed/.test(gh[2].parts[0].functionResponse.response.error) && !('result' in gh[2].parts[0].functionResponse.response), gh[2]);
-    ok('unknown format is a no-op', JSON.stringify(H.compact('nope', [1])) === '{"images":0,"trimmed":0}');
+    // Epochs: images pile up to maxImages, then drop to keepImages in one go.
+    const ah = [{ role: 'user', content: [{ type: 'text', text: 'q' }] }];
+    const counts = [];
+    for (let i = 1; i <= 12; i++) {
+        ah.push({ role: 'assistant', content: [{ type: 'tool_use', id: 't' + i, name: 'look', input: {} }] });
+        ah.push({ role: 'user', content: [{ type: 'tool_result', tool_use_id: 't' + i, content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAA' } }, { type: 'text', text: 'shot ' + i }] }] });
+        const before = JSON.stringify(ah.slice(0, -2));
+        const c = H.compact('anthropic', ah);
+        counts.push(ah.filter((m) => m.role === 'user').reduce((n, m) => n + m.content.filter((b) => b.type === 'tool_result' && Array.isArray(b.content) && b.content.some((x) => x.type === 'image')).length, 0) + (c.due ? '*' : '') + (!c.due && JSON.stringify(ah.slice(0, -2)) !== before ? '!' : ''));
+    }
+    ok('images: up to 6, then back to 2 in one go, old content untouched between', counts.join() === '1,2,3,4,5,6,2*,3,4,5,6,2*', counts.join());
+    ok('a dropped screenshot keeps its text and says why', /shot 1\n\[Older screenshot removed/.test(ah[2].content[0].content[0].text), ah[2].content[0]);
+    ok('unknown format is a no-op', JSON.stringify(H.compact('nope', [1])) === '{"images":0,"trimmed":0,"due":false}');
     ok('formatOf', H.formatOf('chatgpt') === 'openai' && H.formatOf('anthropic') === 'anthropic' && H.formatOf('gemini') === 'gemini');
 
     console.log(`${pass} passed, ${fail} failed`);

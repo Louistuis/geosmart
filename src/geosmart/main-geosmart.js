@@ -459,7 +459,8 @@ async function runAgent(wc, runId, userText, context) {
         if (!P.needsKey && P.available && !(await P.available()).ok) { send(wc, runId, 'needs-key', { provider: P.name, signIn: true }); s.running = false; s.abort = null; return; }
     } catch (e) { send(wc, runId, 'error', { message: friendlyError(P, e) }); s.running = false; s.abort = null; return; }
     if (controller.signal.aborted) { send(wc, runId, 'stopped', { edited: false }); s.running = false; s.abort = null; return; }
-    if (s.provider !== P.id) { s.messages = []; s.turns = []; s.extra = {}; s.provider = P.id; }
+    if (s.provider !== P.id) { s.messages = []; s.turns = []; s.extra = {}; s.provider = P.id; s.cacheKey = null; }
+    if (!s.cacheKey) s.cacheKey = 'geosmart-' + require('crypto').randomUUID(); // opaque, one per conversation
 
     const tools = toolList(settings.allowEdits);
     const startLen = s.messages.length;
@@ -467,7 +468,9 @@ async function runAgent(wc, runId, userText, context) {
     const convo = s.messages; // New chat during the run replaces it
     s.turns.push(turn);
     send(wc, runId, 'start', { model: P.modelLabel(settings), effort: settings.effort, provider: P.name });
-    const usage = { input: 0, output: 0, cacheRead: 0 };
+    // input: uncached input tokens; cacheRead and cacheWrite: input read from
+    // or written to the provider's prompt cache. All input = the three summed.
+    const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
     const emit = (type, data) => send(wc, runId, type, data);
     const state = { edited: false, host: { emit, signal: controller.signal, saved: s.saved, ask: (q) => askUser(s, emit, controller.signal, q) } };
     try {
@@ -489,7 +492,7 @@ async function runAgent(wc, runId, userText, context) {
                 const stepEmit = (type, data) => { streamed = true; emit(type, data); };
                 const out = await RETRY.withRetry(() => {
                     streamed = false;
-                    return P.step({ key, settings, tools, system: SYSTEM, hist: s.messages, extra: s.extra, signal: controller.signal, emit: stepEmit, usage });
+                    return P.step({ key, settings, tools, system: SYSTEM, hist: s.messages, extra: s.extra, signal: controller.signal, emit: stepEmit, usage, cacheKey: s.cacheKey });
                 }, {
                     signal: controller.signal,
                     onRetry: (r) => emit('notice', { kind: 'retry', message: retryMessage(P.name, r), provider: P.name, why: r.why, attempt: r.attempt, max: r.max, seconds: r.seconds, discardPartial: streamed }),
@@ -628,7 +631,7 @@ function wireIpc() {
         return runId;
     });
     handle('stop', (e) => { const s = session(e.sender); if (s.abort) s.abort.abort(); return true; });
-    handle('newChat', (e) => { const s = session(e.sender); if (s.abort) s.abort.abort(); s.messages = []; s.turns = []; s.extra = {}; s.saved = new Map(); return true; });
+    handle('newChat', (e) => { const s = session(e.sender); if (s.abort) s.abort.abort(); s.messages = []; s.turns = []; s.extra = {}; s.saved = new Map(); s.cacheKey = null; return true; });
     handle('answer', (e, id, value) => {
         const fn = session(e.sender).asks.get(String(id));
         if (!fn) return false;
