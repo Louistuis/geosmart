@@ -72,6 +72,24 @@ const mock = spawn(process.execPath, [path.join(ROOT, 'tools/mock-api.mjs'), POR
     const t1 = Date.now();
     while (!events.some((x) => ['done', 'error', 'stopped'].includes(x.type)) && Date.now() - t1 < 20000) await new Promise((r) => setTimeout(r, 100));
     ok('stop during a question ends the run as stopped', events.some((x) => x.type === 'stopped'), events.map((x) => x.type));
+    // New chat while a question waits: the run ends as stopped, nothing throws,
+    // and the new chat starts from an empty, well-formed history.
+    let unhandled = null;
+    process.on('unhandledRejection', (r) => { unhandled = r; });
+    events.length = 0;
+    wc.send = (ch, ev) => { if (ev.type === 'ask-user') { events.push(ev); setTimeout(() => handlers['geosmart:newChat'](e), 50); return; } saveSend(ch, ev); };
+    await handlers['geosmart:newChat'](e);
+    handlers['geosmart:ask'](e, { text: 'GS3 host third', context: null });
+    const t2 = Date.now();
+    while (!events.some((x) => ['done', 'error', 'stopped'].includes(x.type)) && Date.now() - t2 < 20000) await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, 200));
+    ok('new chat during a question: stopped, nothing thrown', events.some((x) => x.type === 'stopped') && !unhandled, { types: events.map((x) => x.type), unhandled: String(unhandled) });
+    wc.send = saveSend;
+    events.length = 0;
+    handlers['geosmart:ask'](e, { text: 'draw g', context: null });
+    const t3 = Date.now();
+    while (!events.some((x) => ['done', 'error', 'stopped'].includes(x.type)) && Date.now() - t3 < 20000) await new Promise((r) => setTimeout(r, 50));
+    ok('the next chat runs normally', events.some((x) => x.type === 'done') && !unhandled, events.filter((x) => !['text', 'thinking'].includes(x.type)));
     console.log(`${pass} passed, ${fail} failed`);
     mock.kill();
     process.exit(fail ? 1 : 0);

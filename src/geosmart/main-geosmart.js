@@ -461,7 +461,9 @@ async function runAgent(wc, runId, userText, context) {
 
     const tools = toolList(settings.allowEdits);
     const startLen = s.messages.length;
-    s.turns.push({ runId, start: startLen, extra: Object.assign({}, s.extra) });
+    const turn = { runId, start: startLen, extra: Object.assign({}, s.extra) };
+    const convo = s.messages; // New chat during the run replaces it
+    s.turns.push(turn);
     send(wc, runId, 'start', { model: P.modelLabel(settings), effort: settings.effort, provider: P.name });
     const usage = { input: 0, output: 0, cacheRead: 0 };
     const emit = (type, data) => send(wc, runId, type, data);
@@ -506,13 +508,18 @@ async function runAgent(wc, runId, userText, context) {
         const aborted = controller.signal.aborted;
         // Roll the whole turn back so the history stays well formed (every
         // tool call answered). The next turn's <context> block shows the canvas.
-        s.messages.length = startLen;
-        s.extra = Object.assign({}, s.turns[s.turns.length - 1].extra);
+        // After New chat the conversation is a new one: leave it alone.
+        if (s.messages === convo) {
+            convo.length = startLen;
+            s.extra = Object.assign({}, turn.extra);
+            const i = s.turns.indexOf(turn);
+            if (i >= 0) s.turns.length = i + 1;
+        }
         if (aborted) send(wc, runId, 'stopped', { edited: state.edited });
         else send(wc, runId, 'error', { message: friendlyError(P, e), edited: state.edited });
     } finally {
-        s.running = false;
-        s.abort = null;
+        // Only this run's own claim: a new run may already hold the session.
+        if (s.abort === controller) { s.running = false; s.abort = null; }
         await runToolInRenderer(wc, '__end', { edited: state.edited });
     }
 }
