@@ -175,12 +175,43 @@
             let logged = null;
             try { labels = g.evalCommandGetLabels(cmd); } catch (e) { threw = String(e && e.message || e); } finally { logged = stop(); }
             if (threw && /not loaded yet/i.test(threw) && attempt < 60) { await sleep(200); continue; }
-            const list = labels ? String(labels).split(',').filter(Boolean) : [];
+            // evalCommandGetLabels answers "undefined" when a command is accepted but makes
+            // nothing (InflectionPoint(sin(x)), even with "P=" in front): keep real names only.
+            const list = labels ? String(labels).split(',').filter((n) => n && n !== 'undefined' && safe(() => g.exists(n), false)) : [];
+            for (const t of runTrackers) for (const n of list) t.add(n);
             return { labels: list, error: threw ? cleanErr(threw) : logged };
         }
     }
+    const runTrackers = new Set(); // sets that collect the labels run() creates (scratch work)
+    // GeoGebra's CAS keeps its arbitrary constants (c_{1} from integrals and ODEs,
+    // k_{1} from periodic solutions) as hidden sliders marked arbitraryConstant and
+    // refers back to them: delete one and later CAS answers print 1.00000000000000
+    // or 0 where the constant belongs. Never delete them, and leave them out when
+    // checking whether a call changed the file.
+    const isCasConst = (n) => /^[ck]_(\{\d+\}|\d+)$/.test(String(n)) && /arbitraryConstant="true"/.test(safe(() => api().getXML(n), '') || '');
+    const CONST_EL = /<element type="numeric" label="([^"]*)">((?:(?!<\/element>)[\s\S])*)<\/element>\s*/g;
+    const xmlNoConst = (xml) => String(xml).replace(CONST_EL, (m, label, body) => (/arbitraryConstant="true"/.test(body) ? '' : m));
+    // The constants that exist now, added to an older XML (a rollback must not delete them).
+    function withConsts(xml) {
+        const add = [];
+        String(api().getXML()).replace(CONST_EL, (m, label, body) => { if (/arbitraryConstant="true"/.test(body) && !xml.includes(`label="${label}"`)) add.push(m); return m; });
+        return add.length ? xml.replace('</construction>', add.join('') + '</construction>') : xml;
+    }
+    // A command GeoGebra accepts but that makes nothing (InflectionPoint(sin(x))) still leaves
+    // its algorithm in the file: <command name="TurningPoint"><input a0="sin(x)"/><output a0=""/></command>.
+    const JUNK = /<command name="[^"]*"[^>]*>\s*<input[^>]*\/>\s*<output(?:\s+a\d+="")+\s*\/>\s*<\/command>\s*/g;
+    const noJunk = (xml) => String(xml).replace(JUNK, '');
+    // Removes such leftovers (one reload, only when there are any). Keeps CAS constants.
+    function cleanJunk() {
+        const g = api(), x = g.getXML(), y = noJunk(x);
+        if (y === x) return false;
+        aiDepth++; quiet++;
+        try { g.setXML(y); } finally { quiet--; aiDepth--; aiUntil = Date.now() + 80; }
+        safe(refreshCache);
+        return true;
+    }
     function hint(err, cmd) {
-        if (!err) return 'GeoGebra rejected this without a message: unknown command name, wrong arguments or a syntax error. Use English command names.';
+        if (!err) return 'GeoGebra accepted this but made nothing, without a message: the result does not exist for these inputs (for example InflectionPoint of a function without inflection points), or the command name, arguments or syntax are wrong. Use English command names; evaluate shows whether a result exists.';
         let e = cut(err, 700);
         if (/unknown command/i.test(e)) e += ' Check the English command name and its capital letters (Circle, Midpoint, Intersect, PerpendicularLine).';
         else if (/undefined\s?variable/i.test(e)) {
@@ -209,14 +240,16 @@
     // comes from getValue, coordinates, getListValue and fullValue() instead.
     async function scratch(fn) {
         const g = api();
-        const before = new Set(g.getAllObjectNames());
+        const before = new Set(g.getAllObjectNames()), made = new Set();
         aiDepth++; quiet++;
+        runTrackers.add(made);
         safe(() => g.setRepaintingActive(false));
         try {
             return await fn(before);
         } finally {
+            runTrackers.delete(made);
             const now = safe(() => g.getAllObjectNames(), []);
-            for (let i = now.length - 1; i >= 0; i--) if (!before.has(now[i])) safe(() => { if (g.exists(now[i])) g.deleteObject(now[i]); });
+            for (let i = now.length - 1; i >= 0; i--) if (!before.has(now[i]) && (made.has(now[i]) || !isCasConst(now[i]))) safe(() => { if (g.exists(now[i])) g.deleteObject(now[i]); });
             safe(() => g.setRepaintingActive(true));
             quiet--; aiDepth--; aiUntil = Date.now() + 80;
         }
@@ -224,9 +257,10 @@
     // Scratch work that must leave the construction untouched; says so if it did not.
     async function readOnly(fn) {
         const g = api();
-        const xml0 = g.getXML();
+        const xml0 = xmlNoConst(g.getXML());
         const r = await scratch(fn);
-        if (r && r.ok && g.getXML() !== xml0) {
+        safe(cleanJunk);
+        if (r && r.ok && xmlNoConst(g.getXML()) !== xml0) {
             r.edited = true;
             r.warning = 'The construction changed during this read-only call (a command had a side effect). Undo covers it.';
         }
@@ -480,6 +514,7 @@
     function signature() {
         const g = api(), sig = new Map();
         for (const n of g.getAllObjectNames()) {
+            if (isCasConst(n)) continue;
             sig.set(n, {
                 t: safe(() => g.getObjectType(n), ''), d: safe(() => g.getCommandString(n, false), '') || '',
                 v: safe(() => g.getValueString(n), '') || '', h: hash(safe(() => g.getXML(n), '') || ''),
@@ -569,10 +604,11 @@
         const g = api();
         if (protocolPartial()) fail('The construction protocol is showing an earlier step, so later objects are not reachable. Call protocol_step with step "last" first.');
         const xml0 = g.getXML();
-        const before = new Set(g.getAllObjectNames());
+        const before = new Set(g.getAllObjectNames()), madeByRun = new Set();
         const results = [];
         let failed = 0, done = 0;
         aiDepth++;
+        runTrackers.add(madeByRun);
         try {
             for (const cmd of commands) {
                 const prevNames = new Set(g.getAllObjectNames());
@@ -582,8 +618,13 @@
                 const nowNames = g.getAllObjectNames();
                 const made = nowNames.filter((n) => !prevNames.has(n));
                 const lost = [...prevNames].filter((n) => !nowNames.includes(n));
-                const changed = made.length > 0 || lost.length > 0 || g.getXML() !== xmlPrev;
+                const changed = made.length > 0 || lost.length > 0 || noJunk(g.getXML()) !== noJunk(xmlPrev);
                 const entry = { command: cut(cmd, 160), ok: r.labels.length > 0 || !r.error };
+                // evalCommand says true for InflectionPoint(sin(x)) and makes nothing: a defining
+                // command that creates, redefines and changes nothing failed. Scripting commands
+                // (SetColor, ZoomIn ...) are judged by whether the file changed (note below).
+                const scripting = MUTATING.test(cmd);
+                if (entry.ok && !scripting && !r.labels.length && !changed) { entry.ok = false; r.error = null; }
                 results.push(entry);
                 if (!entry.ok) {
                     failed++;
@@ -602,15 +643,15 @@
                 if (r.error && r.labels.length) entry.warning = (entry.warning ? entry.warning + ' ' : '') + 'GeoGebra also reported: ' + cut(r.error, 200);
                 if (!changed) entry.note = 'Ran without error but changed nothing (already in that state).';
             }
-        } finally { aiDepth--; aiUntil = Date.now() + 80; }
+        } finally { aiDepth--; aiUntil = Date.now() + 80; runTrackers.delete(madeByRun); }
         const notRun = commands.length - results.length;
         let rolledBack = false;
         if (dry || (failed && onError === 'rollback')) {
             const now = g.getAllObjectNames();
-            for (let i = now.length - 1; i >= 0; i--) if (!before.has(now[i])) safe(() => { if (g.exists(now[i])) g.deleteObject(now[i]); });
-            if (g.getXML() !== xml0) await restoreXml(xml0);
+            for (let i = now.length - 1; i >= 0; i--) if (!before.has(now[i]) && (madeByRun.has(now[i]) || !isCasConst(now[i]))) safe(() => { if (g.exists(now[i])) g.deleteObject(now[i]); });
+            if (xmlNoConst(g.getXML()) !== xmlNoConst(xml0)) await restoreXml(withConsts(xml0));
             rolledBack = true;
-        }
+        } else safe(cleanJunk);
         const edited = !rolledBack && done > 0;
         const result = { ok: failed === 0, ran: results.length, succeeded: done, failed, results };
         if (notRun > 0) result.not_run = notRun;
@@ -669,7 +710,7 @@
                 await sleep(150);
             }
             casReady = casReady || (out !== '?' && out !== '');
-            for (const n of g.getAllObjectNames()) if (!before.has(n)) safe(() => g.deleteObject(n)); // integration constants etc.
+            for (const n of g.getAllObjectNames()) if (!before.has(n) && !isCasConst(n)) safe(() => g.deleteObject(n)); // never the CAS constants c_{1}, k_{1}
         } finally { aiDepth--; aiUntil = Date.now() + 80; }
         return out == null ? '' : String(out);
     }
@@ -678,7 +719,7 @@
         const exprs = arg(input, 'expressions', 'strings', { req: true, min: 1, max: 30 });
         const numeric = arg(input, 'numeric', 'bool', { def: true });
         const digits = arg(input, 'digits', 'int', { min: 2, max: 60, def: 15 });
-        const xml0 = api().getXML(), names0 = new Set(api().getAllObjectNames());
+        const xml0 = xmlNoConst(api().getXML());
         const results = [];
         const per = Math.max(250, Math.floor(10000 / exprs.length / (numeric ? 2 : 1)));
         let okCount = 0;
@@ -699,13 +740,8 @@
             results.push(entry);
         }
         for (const r of results) delete r.full;
-        // The CAS can add objects late (an integration constant c_2 becomes a slider while
-        // Numeric(..., c_2) is evaluated, sometimes after casEval's own cleanup): sweep again.
-        // Only CAS constant names (c_1, c_{2}, k_1), so nothing the user made meanwhile is touched.
-        const sweep = () => { const g = api(), now = g.getAllObjectNames(); for (let i = now.length - 1; i >= 0; i--) if (!names0.has(now[i]) && /^[ck]_(\{\d+\}|\d+)$/.test(now[i])) safe(() => g.deleteObject(now[i])); };
-        sweep();
-        if (api().getXML() !== xml0) { await sleep(150); sweep(); }
-        const edited = api().getXML() !== xml0;
+        // new CAS constants (c_{1} ...) are GeoGebra's own bookkeeping, not an edit
+        const edited = xmlNoConst(api().getXML()) !== xml0;
         const first = results[0];
         return {
             ok: okCount > 0, result: results, partial: okCount > 0 && okCount < results.length, edited: edited || undefined,

@@ -13,6 +13,9 @@
     const g = W.ggbApplet, run = (n, i) => W.GeoSmart.runTool(n, i), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const must = (c, m) => { if (!c) throw new Error(m); };
     const J = (v) => JSON.stringify(v).slice(0, 260);
+    // The construction without GeoGebra's CAS constants (c_{1}, k_{1}: a whole-file reload drops their
+    // arbitraryConstant flag, so match them by name) and without the view, which a reload may round.
+    const consNorm = (x) => ((/<construction[\s\S]*<\/construction>/.exec(x) || [x])[0]).replace(/<element type="numeric" label="[ck]_(\{\d+\}|\d+)">[\s\S]*?<\/element>\s*/g, '');
     // Set window.__gsxSkip = '<regex>' to skip checks by name.
     const skip = W.__gsxSkip ? new RegExp(W.__gsxSkip) : null;
     const t = async (name, fn) => { if (skip && skip.test(name)) { S.rows.push(['SKIP', name, '', 0]); return; } try { localStorage.setItem('gsxLast', name); } catch (e) {} const t0 = Date.now(); try { const d = await fn(); S.rows.push(['PASS', name, d || '', Date.now() - t0]); } catch (e) { S.rows.push(['FAIL', name, String(e && e.message || e).slice(0, 300), Date.now() - t0]); } };
@@ -39,6 +42,23 @@
         });
         await t('build: dry_run keeps nothing', async () => { const x0 = g.getXML(); const r = await run('build', { commands: ['Q=(7,7)', 'Segment(A,Q)'], dry_run: true }); must(r.ok && !r.edited && !g.exists('Q') && g.getXML() === x0, J(r)); return r.summary; });
         await t('build: stop keeps earlier commands, unknown command hint', async () => { const r = await run('build', { commands: ['K=(2,-2)', 'Frobnicate(K)'], on_error: 'stop' }); must(!r.ok && g.exists('K') && /Unknown command/i.test(r.error), J(r)); g.deleteObject('K'); return 'ok'; });
+        await t('build: accepted but made nothing is a failure', async () => {
+            const x0 = consNorm(g.getXML());
+            const r = await run('build', { commands: ['Q9=(1,1)', 'InflectionPoint(sin(x))'] }), p = await run('build', { commands: ['IP=InflectionPoint(sin(x))'] });
+            must(!r.ok && /made nothing/.test(JSON.parse(r.error).results[1].error) && !g.exists('Q9'), 'line not failed: ' + r.error.slice(-300));
+            must(!p.ok && !g.exists('IP'), 'assigned line not failed: ' + J(p.result));
+            must(consNorm(g.getXML()) === x0, 'rollback left changes: ' + J(consNorm(g.getXML()).length - x0.length));
+            const e = await run('evaluate', { expressions: ['InflectionPoint(sin(x))', 'Root(f, 0, 1)'] });
+            must(e.ok && !e.result[0].ok && /made nothing/.test(e.result[0].error) && e.result[1].ok && !e.edited && consNorm(g.getXML()) === x0, J(e.result) + ' edited ' + e.edited);
+            const sc = await run('build', { commands: ['SetColor(A, "#000000")', 'SetColor(A, "#000000")'] });
+            must(sc.ok && /changed nothing/.test(sc.result.results[1].note || ''), 'scripting no-op ' + J(sc.result));
+            const k = await run('build', { commands: ['Q8=(2,1)', 'InflectionPoint(sin(x))', 'Q7=(3,1)'], on_error: 'continue' });
+            must(k.ok && k.result.failed === 1 && g.exists('Q8') && g.exists('Q7') && !/<output a0=""\/>/.test(g.getXML()), 'continue: ' + J(k.result) + ' leftover algorithm: ' + /<output a0=""\/>/.test(g.getXML()));
+            const cs = await run('cas_batch', { expressions: ["SolveODE(y'=2y)"] }); must(/c_\{?\d/.test(cs.result[0].exact), 'constant lost after the reloads: ' + cs.result[0].exact);
+            g.deleteObject('Q8'); g.deleteObject('Q7');
+            await run('build', { commands: ['SetColor(A, "#1565C0")'] });
+            return 'rolled back; evaluate says made nothing; repeated SetColor only noted';
+        });
         await t('input validation is strict', async () => {
             const a = await run('build', {}), b = await run('find_objects', { limit: 999 }), c = await run('evaluate', { expressions: [] }), d = await run('highlight', { objects: ['nope'] }), e = await run('build', { commands: ['A=(1,1)'], bogus: 1 });
             must(!a.ok && !b.ok && !c.ok && !d.ok && !e.ok, J([a, b, c, d, e])); must(/required/.test(a.error) && /at most 200/.test(b.error) && /Unknown field/.test(e.error), J([a.error, b.error, e.error]));
@@ -66,7 +86,11 @@
         await t('cas_batch: chained steps, exact and numeric', async () => {
             const r = await run('cas_batch', { expressions: ['Derivative(x^3*sin(x), x)', 'Solve(x^2-2=0, x)', 'Substitute($1, x, pi)', 'Integral(sin(x)^2, x)'] });
             must(r.ok && /sqrt\(2\)/.test(r.result[1].exact) && /1\.41421356/.test(r.result[1].numeric || ''), J(r.result)); must(r.result[2].ok && r.result[3].ok && !r.edited, J(r.result.slice(2)));
-            return r.result[2].exact + ' ~ ' + r.result[2].numeric;
+            // GeoGebra's CAS constants (c_{1}, k_{1}) must survive: deleting them makes later answers print 1.000... in their place
+            const o = await run('cas_batch', { expressions: ["SolveODE(y'=2y)", "SolveODE(y'=2y)", 'Integral(x, x)', 'Solve(sin(x)=0, x)'] }), o2 = await run('cas_batch', { expressions: ["SolveODE(y'=2y)"] });
+            const all = o.result.concat(o2.result);
+            must(o.ok && o2.ok && all.every((x) => x.ok && /[ck]_\{?\d/.test(x.exact) && !/[01]\.0{5}/.test(x.exact)) && !o.edited && !o2.edited, J(all.map((x) => x.exact)));
+            return r.result[2].exact + ' ~ ' + r.result[2].numeric + ' | ' + o2.result[0].exact;
         });
         await t('sample_function: grid, xs and two variables', async () => {
             const r = await run('sample_function', { function: 'f', xmin: -2, xmax: 2, points: 5 }), x = await run('sample_function', { function: 'sin(x)/x', xs: [0, 1e-7, 1] }), z = await run('sample_function', { function: 'x^2-y^2', xmin: 0, xmax: 2, ymin: 0, ymax: 1, points: 3, ypoints: 2 });
@@ -126,7 +150,7 @@
         });
         const xmlDiff = (a, b) => { const la = a.split('\n'), lb = b.split('\n'), o = []; for (let k = 0; k < Math.max(la.length, lb.length) && o.length < 3; k++) if (la[k] !== lb[k]) o.push(k + ': ' + (la[k] || '').trim().slice(0, 90) + ' => ' + (lb[k] || '').trim().slice(0, 90)); return o.join(' | '); };
         // the construction only: the window may still settle by a rounding error (export_view checks the view itself)
-        const cons = (x) => (/<construction[\s\S]*<\/construction>/.exec(x) || [x])[0];
+        const cons = consNorm;
         await t('read tools left the construction untouched', async () => { must(cons(g.getXML()) === cons(xmlRead0), 'XML changed by read tools: ' + xmlDiff(cons(xmlRead0), cons(g.getXML()))); must(!g.getAllObjectNames().some((n) => /^gsxq/.test(n)), 'scratch objects left'); return g.getAllObjectNames().length + ' objects'; });
         await t('checkpoint: save, diff, restore', async () => {
             const s = await run('checkpoint', { action: 'save', name: 'cp1' }); await run('build', { commands: ['Z=(5,5)', 'SetColor(A,"#00FF00")'] }); g.setCoords('C', 2, 3);
