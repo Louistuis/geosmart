@@ -76,7 +76,7 @@ pp = {(1, 2), (2, 2.8), (3, 3.5), (4, 4), (5, 4.5)}
 fp = FitPow(pp)  → = fp(x) = 1.99x^0.51
 fl = FitLog(pp)  → = fl(x) = 1.89 + 1.54ln(x)
 lp = {(0, 1), (1, 2), (2, 4.5), (3, 8), (4, 12), (5, 15), (6, 16.5), (7, 17)}
-lg = FitLogistic(lp)  → = lg_{1}(x) = 17.6 / (1 + 19.23ℯ^(-0.93x))
+fs = FitLogistic(lp)  → = fs(x) = 17.6 / (1 + 19.23ℯ^(-0.93x))
 ```
 Tests and intervals:
 ```ggb
@@ -102,4 +102,4 @@ ti = TMeanInterval({12, 15, 11, 14, 13, 16}, 0.95)  → no such command: TMeanEs
 - The distribution is `BinomialDist`; the coefficient is `nCr(n, r)`.
 - `SD` is the population formula; a sample usually wants `SampleSD`.
 - `FitExp` is a e^(bx) and `FitGrowth` is a b^x: same curve, different form. The Norwegian names are swapped against what you may guess (see norway).
-- `RSquare` shows 2 decimals, so 0.998 prints as 1.
+- `RSquare` shows 2 decimals: 0.997 prints as 1. Read it with `getValue`.

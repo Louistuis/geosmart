@@ -7,7 +7,7 @@ Blocks: `ggb` = lines for run_commands, `cas` = one cas call per line, `api` = g
 - Name every result: `name = expression`. Unnamed results take the next free letter (numbers a, b, c, d, then e; points A, B, ...; lists l1, l2), so the fifth unnamed number is called `e` and from then on `e^x` means that number (Traps).
 - Commands that build several objects name the parts too: `Polygon(A, B, C)` creates the sides `a`, `b`, `c` (side a opposite A); `Cylinder`, `Cone`, `Cube` create circles, points and faces with free letters.
 - Assigning to an existing name redefines it, even with another type, and deletes objects that depended on the old one: `c = Circle(A, B, C)` after `Polygon(A, B, C)` replaces side c and deletes the polygon.
-- Never name objects `x`, `y`, `z`, `e`, `i` or `r`: `z = 5` makes the plane z = 5, `r = 1 + cos(θ)` makes a polar curve, and `e`, `i` stop meaning Euler's number and the imaginary unit.
+- Never name objects `x`, `y`, `z`, `e`, `i` or `r`: `z = 5` makes the plane z = 5, `r = 1 + cos(θ)` makes a polar curve, and `e`, `i` stop meaning Euler's number and the imaginary unit. Function names are taken too: `lg = FitLogistic(...)` is renamed `lg_{1}`.
 - The first letter decides the type of a coordinate pair or triple: `A = (1, 2)` is a point, `v = (1, 2)` a vector. `(2; 30°)` is polar.
 - `f(x) = ...` is a function. `g: y = 2x + 1` names a line, `c: x^2 + y^2 = 9` a conic. `=` assigns, `==` compares.
 - A name must exist before it is used; no sliders are made for unknown names.
@@ -62,6 +62,7 @@ C = (0, 1)
 n1 = ln(exp(2))  → = n1 = 2
 n2 = lg(1000)  → = n2 = 3
 n3 = log(2, 8)  → = n3 = 3
+rd = round(3.14159, 2)  → =
 ```
 Lists and sequences:
 ```ggb
@@ -106,6 +107,7 @@ sqrt(8)  → = 2sqrt(2)
 2^100  → = 1267650600228229401496703205376
 sin(pi/3)  → = 1 / 2 sqrt(3)
 Numeric(sqrt(8), 12)  → = 2.82842712475
+Simplify(ab - a b)  → =
 ```
 ```ggb
 d1 = 1/3 + 1/6  → = d1 = 0.5

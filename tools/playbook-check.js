@@ -69,12 +69,19 @@
             let changed = false;
             try { changed = a.getXML() !== xml0; } catch (e) { /* ignore */ }
             // View commands (ZoomIn(2, P), SetViewDirection, 3D ZoomIn) animate: look again a moment later.
-            if (!ok && !changed && !err) { await sleep(1200); try { changed = a.getXML() !== xml0; } catch (e) { /* ignore */ } }
+            if (!ok && !changed && !err && /^\s*(ZoomIn|ZoomOut|SetViewDirection|Pan|CenterView)\(/.test(cmd)) {
+                await sleep(1200); try { changed = a.getXML() !== xml0; } catch (e) { /* ignore */ }
+            }
             const made = a.getAllObjectNames().filter((n) => !before.has(n));
             const values = made.slice(0, 8).map((n) => { try { return a.getValueString(n); } catch (e) { return n; } });
             const undef = made.filter((n) => { try { return !a.isDefined(n); } catch (e) { return false; } });
-            // evalCommand can answer true and still do nothing (InflectionPoint(sin(x))): count that as no effect.
-            return { ok: (ok && (made.length > 0 || changed)) || changed, out: values.join('; '), created: made.length, undef: undef.length, err: err.slice(0, 160) };
+            // evalCommand answers true only for definitions. True with nothing made and no existing
+            // label redefined did nothing (InflectionPoint(sin(x)) leaves only an empty command in
+            // the XML): count it as no effect. False is success when the construction changed
+            // (scripting commands such as SetColor).
+            const label = (/^\s*([^\s=:(),]+)\s*(?:\([^)]*\))?\s*(?::|=(?!=))/.exec(cmd) || [])[1];
+            const redefined = !!label && made.length === 0 && (() => { try { return a.exists(label); } catch (e) { return false; } })();
+            return { ok: ok ? made.length > 0 || redefined : changed, out: values.join('; '), created: made.length, undef: undef.length, err: err.slice(0, 160) };
         }
 
         async function cas(expr) {
@@ -115,6 +122,7 @@
             if (!warmed) await init();
             const a = g();
             try { a.newConstruction(); } catch (e) { for (const n of a.getAllObjectNames()) { try { a.deleteObject(n); } catch (e2) { /* ignore */ } } }
+            await sleep(250); // let the new construction settle (views update after it)
             try { a.setErrorDialogsActive(false); } catch (e) { /* ignore */ }
             const out = [];
             for (const l of block.lines) {

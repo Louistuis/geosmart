@@ -54,9 +54,8 @@ s = Sphere((0, 0, 0), 3)  → = s: x² + y² + z² = 9
 c = Intersect(s, z = 1)  → = c: X = (0, 0, 1) + (2.83 cos(t), 2.83 sin(t), 0)
 k = Cube((0, 0, 0), (2, 0, 0))
 vk = Volume(k)  → = vk = 8
-nk = Net(k, 1)  → its value is the net's area, 24
 P = Pyramid((0, 0, 0), (4, 0, 0), (4, 4, 0), (0, 4, 0), (2, 2, 3))
-vp = Volume(P)  → =
+vp = Volume(P)  → = vp = 16
 T = Tetrahedron((0, 0, 0), (2, 0, 0))
 vt = Volume(T)  → = vt = 0.94
 cy = Cylinder((0, 0, 0), (0, 0, 4), 1)
@@ -65,6 +64,11 @@ co = Cone((0, 0, 0), (0, 0, 3), 2)
 vo = Volume(co)  → = vo = 12.57
 pr = Prism((0, 0, 0), (2, 0, 0), (0, 2, 0), (0, 0, 3))
 vr = Volume(pr)  → = vr = 6
+```
+Net of a cube (its value is the net's area):
+```ggb
+k = Cube((0, 0, 0), (2, 0, 0))
+nk = Net(k, 1)  → =
 ```
 Surfaces:
 ```ggb
@@ -91,15 +95,17 @@ setPerspective("AG")
 ```
 
 ## Traps
+```ggb-trap
+ggb: u = (1, 2, 0)
+ggb: v = (3, 1, 0)
+g = Line(u, v)  → two vectors are not two points: nothing is made
+```
 ```ggb
-u = (1, 2, 0)
-v = (3, 1, 0)
-g = Line(u, v)  → =
 l = Line((0, 0, 0), (1, 0, 0))
 m = Line((0, 0, 0), (-1, 1, 0))
 γ = Angle(l, m)  → = γ = 135°
 ```
 - Name points with capitals: `u = (1, 2, 3)` is a vector, `U = (1, 2, 3)` a point.
-- Solids name their parts with free letters (Cylinder takes a, c, e, ...). Never rely on `e` as Euler's number after building solids; write `exp(x)`.
+- Solids name their parts with free letters; `Cylinder` and `Cone` take small letters for their circles and surfaces, `e` included. After that `e^x` is no longer Euler's number: write `exp(x)`.
 - `Angle(l, m)` between two lines may give the obtuse angle; take 180° minus it if needed.
 - A volume of revolution is a calculus job (pi Integral(f(x)^2, a, b)); `Surface(f, 2 pi)` only draws it.

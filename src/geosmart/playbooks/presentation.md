@@ -55,7 +55,7 @@ ggb: ZoomIn(-4, -1, 4, 7)
 ggb: ZoomIn(2, (0, 0))
 wait: 1500
 ggb: xr = x(Corner(2)) - x(Corner(1))
-getValue("xr")  → = 4.008307372793354
+getValue("xr")  → about 4: the width was 8
 ```
 
 ## Traps
