@@ -193,8 +193,9 @@
             await run('build', { commands: ['AI1=(8,8)'] }); await sleep(150);
             const r = await run('user_activity', {}); const ev = r.result.events; const ctx = W.GeoSmartExt.context();
             must(r.ok && ev.some((e) => e.kind === 'added' && e.name === 'U') && ev.some((e) => e.kind === 'changed' && e.name === 'U' && /3\.5/.test(e.to)) && !ev.some((e) => e.name === 'AI1'), J(ev)); must(r.result.selected.some((s) => s.name === 'U'), 'selection ' + J(r.result.selected)); must(r.result.changed_since_last_ai_turn.added.some((x) => x.name === 'U'), J(r.result.changed_since_last_ai_turn));
+            must(/Selected by the user: U/.test(ctx) && /moved U to \(3\.5, 3\)/.test(ctx) && ctx.length < 900 && !/AI1 \(/.test(ctx.split('last actions')[1] || ''), 'context: ' + ctx);
             g.evalCommand('SelectObjects()');
-            return ev.length + ' events | context: ' + ctx.slice(0, 120);
+            return ev.length + ' events | context: ' + ctx.slice(0, 400);
         });
         await t('highlight: marks on canvas, note, follows moves, clear', async () => {
             const t0 = performance.now(); const r = await run('highlight', { objects: ['c', 'A', 'f', 'tri', 'a', 'tx2', 'l1'], note: 'the circle', seconds: 30 }); const ms = performance.now() - t0; await sleep(300);

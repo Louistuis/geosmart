@@ -1921,7 +1921,19 @@
         result.note = 'events: what the user did by hand since the last AI turn ended, oldest first (the AI\'s own edits are left out). "changed" on a point means it was dragged.';
         return { ok: true, result, summary: `${plural(a.events.length, 'user action')}, ${sel.length} selected` };
     });
-    // One short paragraph for the <context> block of a new turn (the panel may add it).
+    // One short paragraph for the <context> block of a new turn (the panel or core
+    // may add it): what is selected, what the user changed since the AI's last
+    // turn, their last few actions and the active tool. '' when there is nothing.
+    const EV_TEXT = {
+        added: (e) => `made ${e.name}${e.type ? ' (' + e.type + ')' : ''}`,
+        deleted: (e) => `deleted ${e.name}`,
+        changed: (e) => `${/^point|vector/.test(safe(() => api().getObjectType(e.name), '')) ? 'moved' : 'changed'} ${e.name} to ${short(String(e.to || '').replace(/^[^=:]*[=:]\s*/, ''), 40)}`,
+        renamed: (e) => `renamed ${e.from} to ${e.name}`,
+        selected: (e) => `selected ${short((e.names || []).join(', '), 60)}`,
+        clicked: (e) => `clicked ${e.name}`,
+        undo: () => 'pressed undo', redo: () => 'pressed redo',
+        cleared: () => 'opened or started a new file',
+    };
     Ext.context = () => {
         if (!ready()) return '';
         hook();
@@ -1929,14 +1941,16 @@
         const parts = [];
         const sel = [...selection].filter(exists);
         if (sel.length) parts.push('Selected by the user: ' + short(sel.join(', '), 160) + '.');
-        const a = activity(8);
+        const a = activity(12);
         if (a.net && !a.net.same) {
             const c = a.net.counts, bits = [];
             if (c.added) bits.push(`added ${short(a.net.added.map((x) => x.name).join(', '), 100)}`);
             if (c.removed) bits.push(`deleted ${short(a.net.removed.map((x) => x.name).join(', '), 100)}`);
             if (c.changed) bits.push(`changed ${short(a.net.changed.map((x) => x.name).join(', '), 100)}`);
-            parts.push('Since your last turn the user ' + bits.join('; ') + ' (user_activity has the details).');
+            if (bits.length) parts.push('Since your last turn the user ' + bits.join('; ') + '.');
         }
+        const recent = a.events.filter((e) => EV_TEXT[e.kind]).slice(-4);
+        if (recent.length) parts.push('Their last actions, oldest first: ' + short(recent.map((e) => EV_TEXT[e.kind](e) + (e.seconds_ago > 1 ? ` (${e.seconds_ago} s ago)` : '')).join('; '), 320) + '. user_activity has the details.');
         const mode = safe(() => g.getMode(), 0);
         if (mode) parts.push('Active tool: ' + (safe(() => g.getToolName(mode), '') || mode) + '.');
         return parts.join(' ');
