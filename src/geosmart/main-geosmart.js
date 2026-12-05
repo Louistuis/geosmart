@@ -31,6 +31,12 @@ let EXT = { read: [], edit: [], prompt: '' };
 try { EXT = Object.assign(EXT, require('./ext-tools.js')); } catch (e) { console.error('GeoSmart ext tools', e); }
 const HOST = require('./host-tools.js');
 const GUARD = require('./guard.js');
+const HISTORY = require('./history.js');
+const RETRY = require('./retry.js');
+function retryMessage(name, r) {
+    const what = { rate: `${name} is limiting requests`, busy: `${name} is overloaded`, server: `${name} had a server error`, network: `Lost the connection to ${name}` }[r.why] || `${name} did not answer`;
+    return `${what}. Trying again in ${r.seconds} s (${r.attempt} of ${r.max}).`;
+}
 
 // ---------- settings ----------
 let store = null;
@@ -296,6 +302,11 @@ function validateInput(tool, input) {
     return null;
 }
 
+const PLAYBOOK_LIST = HOST.playbookList();
+const PLAYBOOK_PROMPT = PLAYBOOK_LIST ? `
+Playbooks: before you write GeoGebra commands or CAS input for a kind of task, load the matching playbook with the playbook tool (several when a task spans areas, each once per conversation). They hold tested syntax and the pitfalls that cost retries. Ids and when to use them:
+${PLAYBOOK_LIST}
+` : '';
 const SYSTEM_PROMPT = `You are GeoSmart, a strong mathematician working inside GeoGebra Classic 6 on the user's computer. You have full control of their live GeoGebra (every view, object, style, setting and script) and a sandbox for exact and high-precision computation.
 
 How to work:
@@ -323,10 +334,13 @@ GeoGebra cheat sheet:
 - CAS view rows and spreadsheet cells: create cells with run_commands like A1=5, B1=A1^2, FillColumn, FillRow, FillCells, CellRange; use the cas tool for working the maths out.
 - Interaction: Slider(min,max,step), Checkbox, Button("Label"), InputBox(obj), SetValue, StartAnimation(a,true), SetTrace(P,true), Locus, Execute({"cmd1","cmd2"}), SetDynamicColor(obj,r,g,b), SetConditionToShowObject(obj,cond), SetLayer, SetFixed, SetLabelMode, SetCaption, SetDecoration, SetLineStyle, SetPointStyle, SetTooltipMode, SetSpinSpeed, SelectObjects, Rename, CopyFreeObject, UpdateConstruction, Turtle.
 - Scripts: ggb_api setClickScript(name, "SetValue(a, a+1)") or setUpdateScript.
-
+${PLAYBOOK_PROMPT}
 Language: answer in the language the user writes in (Norwegian Bokmål if they write Norwegian).
 
 Style for replies: short, friendly, plain language. Use Markdown: headings only for long answers, **bold** for key results, tables for values or comparisons, numbered lists for steps, \`code\` for a single command, and a \`\`\`ggb block (one command per line) when you suggest commands the user may want to run themselves: it gets a "Run in GeoGebra" button. Write maths in LaTeX between $...$ (inline) or $$...$$ (display); \\begin{aligned}...\\end{aligned} inside $$ for multi-line working. \\R, \\N, \\Z, \\Q, \\C are defined. Do not use em dashes.`;
+
+// The whole prompt: core rules, then the extension tools' own section.
+const SYSTEM = SYSTEM_PROMPT + (EXT.prompt ? '\n\n' + EXT.prompt : '');
 
 // ---------- per-window agent state ----------
 const sessions = new Map(); // webContents.id -> { messages, abort, running }
@@ -457,13 +471,25 @@ async function runAgent(wc, runId, userText, context) {
         let calls = 0;
         if (P.runTurn) {
             // Providers that run their own agent loop (Codex) call back into our tools.
-            await P.runTurn({ text: userText, context, settings, tools, system: SYSTEM_PROMPT + (EXT.prompt ? '\n\n' + EXT.prompt : ''), hist: s.messages, extra: s.extra, signal: controller.signal, emit, usage,
+            await P.runTurn({ text: userText, context, settings, tools, system: SYSTEM, hist: s.messages, extra: s.extra, signal: controller.signal, emit, usage,
                 runTool: (call) => { emit('progress', { step: ++calls, max: 0 }); return execTool(wc, runId, tools, call, state); } });
         } else {
             P.pushUser(s.messages, userText, context);
+            const format = HISTORY.formatOf(P.id);
             for (let step = 0; step < MAX_STEPS; step++) {
                 emit('progress', { step: step + 1, max: MAX_STEPS });
-                const out = await P.step({ key, settings, tools, system: SYSTEM_PROMPT + (EXT.prompt ? '\n\n' + EXT.prompt : ''), hist: s.messages, extra: s.extra, signal: controller.signal, emit, usage });
+                if (format) HISTORY.compact(format, s.messages);
+                // A step that fails on a passing API error is retried; the panel
+                // hears about it as a notice (kind "retry").
+                let streamed = false;
+                const stepEmit = (type, data) => { streamed = true; emit(type, data); };
+                const out = await RETRY.withRetry(() => {
+                    streamed = false;
+                    return P.step({ key, settings, tools, system: SYSTEM, hist: s.messages, extra: s.extra, signal: controller.signal, emit: stepEmit, usage });
+                }, {
+                    signal: controller.signal,
+                    onRetry: (r) => emit('notice', { kind: 'retry', message: retryMessage(P.name, r), provider: P.name, why: r.why, attempt: r.attempt, max: r.max, seconds: r.seconds, discardPartial: streamed }),
+                });
                 if (out.stop === 'refusal') { emit('notice', { message: `${P.name} declined this request.` }); break; }
                 if (out.stop === 'continue') continue;
                 if (!out.calls.length) break;

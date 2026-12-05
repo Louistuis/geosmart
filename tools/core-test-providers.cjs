@@ -1,0 +1,155 @@
+// Runs the real agent loop against the mock API for all four providers
+// (Claude, OpenAI, ChatGPT plan, Gemini) with Electron stubbed and the page
+// faked: host tools, parallel page reads, playbooks, a long run (history
+// compaction), transient errors (retry with notices) and Stop during a retry.
+//   node tools/core-test-providers.cjs [port] [provider ...]
+'use strict';
+const Module = require('module');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const { spawn } = require('child_process');
+const ROOT = path.join(__dirname, '..');
+const PORT = /^\d+$/.test(process.argv[2] || '') ? process.argv[2] : '8797';
+const ONLY = process.argv.slice(2).filter((a) => !/^\d+$/.test(a));
+const LOG = path.join(os.tmpdir(), `gs-mock-${process.pid}.log`);
+const handlers = {};
+const mem = new Map();
+class Store { get(k) { const v = mem.get(k); return v === undefined ? v : JSON.parse(v); } set(k, v) { mem.set(k, JSON.stringify(v)); } delete(k) { mem.delete(k); } }
+const electron = {
+    app: { commandLine: { appendSwitch() {} }, getVersion: () => '6.0-test', getPath: () => '/tmp', on() {}, whenReady: () => new Promise(() => {}), dock: { hide() {} } },
+    ipcMain: { handle: (ch, fn) => { handlers[ch] = fn; } },
+    Menu: {}, shell: { openExternal() {} }, BrowserWindow: { fromWebContents: () => null }, safeStorage: {},
+};
+const load = Module._load;
+Module._load = function (req, parent, ...rest) {
+    if (req === 'electron') return electron;
+    if (req === 'electron-store') return Store;
+    const inApp = path.join(ROOT, 'src', 'geosmart', 'vendor');
+    if (typeof req === 'string' && req.startsWith(inApp)) req = path.join(ROOT, 'vendor') + req.slice(inApp.length);
+    return load.call(this, req, parent, ...rest);
+};
+const base = 'http://127.0.0.1:' + PORT;
+Object.assign(process.env, {
+    GEOSMART_HEADLESS: '1', GEOSMART_MEMORY_SECRETS: '1',
+    GEOSMART_TEST_KEY: 'sk-ant-test-0000000000000000', GEOSMART_TEST_KEY_OPENAI: 'sk-test-openai-000000000000', GEOSMART_TEST_KEY_GEMINI: 'gm-test-key-000000000000000',
+    GEOSMART_BASE_URL: base, GEOSMART_OPENAI_BASE_URL: base + '/v1', GEOSMART_GEMINI_BASE_URL: base + '/v1beta', GEOSMART_CHATGPT_AUTH_URL: base,
+});
+const G = require(path.join(ROOT, 'src/geosmart/main-geosmart.js'));
+G.attach({ webContents: { setBackgroundThrottling() {}, on() {}, setWindowOpenHandler() {} } });
+
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+const FRAME = { url: 'app://html/classic.html?&lang=en_US', parent: null };
+let events = [];
+let inFlight = 0, maxInFlight = 0;
+const wc = {
+    id: 1, isDestroyed: () => false, once() {},
+    send: (ch, ev) => {
+        if (ch !== 'geosmart:event') return;
+        events.push(ev);
+        if (ev.type === 'ask-user') setTimeout(() => handlers['geosmart:answer']({ sender: wc, senderFrame: FRAME }, ev.id, 'Radians'), 30);
+    },
+    // A fake page: answers after a random delay so parallel calls finish out of order.
+    executeJavaScript: async (code) => {
+        const m = /runTool\("([^"]+)", (.*)\) :/.exec(code);
+        const name = m ? m[1] : '?';
+        const input = m ? JSON.parse(m[2]) : {};
+        if (name.startsWith('__')) return { ok: true };
+        inFlight++; maxInFlight = Math.max(maxInFlight, inFlight);
+        await new Promise((r) => setTimeout(r, 20 + Math.random() * 80));
+        inFlight--;
+        if (name === 'look') return { ok: true, image: PNG, result: 'Graphics view 1', summary: 'graphics' };
+        if (name === 'cas') return { ok: true, result: 'cas:' + input.expression, summary: 'cas:' + input.expression };
+        if (name === 'inspect_object') return { ok: true, result: 'object ' + input.name, summary: 'object ' + input.name };
+        return { ok: true, result: name + ' ok', summary: 'ok' };
+    },
+};
+const e = { sender: wc, senderFrame: FRAME };
+let pass = 0, fail = 0;
+const ok = (n, c, d) => { if (c) pass++; else { fail++; console.log('FAIL', n, d === undefined ? '' : JSON.stringify(d).slice(0, 900)); } };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const by = (t) => events.filter((x) => x.type === t);
+const finalText = () => events.filter((x) => x.type === 'text').map((x) => x.text).join('');
+async function ask(text, ms) {
+    events = [];
+    await handlers['geosmart:newChat'](e);
+    await handlers['geosmart:ask'](e, { text, context: null });
+    const t0 = Date.now();
+    while (!events.some((x) => ['done', 'error', 'stopped'].includes(x.type)) && Date.now() - t0 < (ms || 20000)) await sleep(25);
+    return events.find((x) => ['done', 'error', 'stopped'].includes(x.type)) || { type: 'timeout' };
+}
+const logLines = () => fs.readFileSync(LOG, 'utf8').trim().split('\n').map((l) => { try { return JSON.parse(l); } catch (err) { return {}; } });
+
+const mock = spawn(process.execPath, [path.join(ROOT, 'tools/mock-api.mjs'), PORT, LOG], { stdio: 'ignore' });
+(async () => {
+    await sleep(600);
+    const providers = ['anthropic', 'openai', 'chatgpt', 'gemini'].filter((p) => !ONLY.length || ONLY.includes(p));
+    for (const pid of providers) {
+        const P = (x) => `[${pid}] ${x}`;
+        await handlers['geosmart:setSettings'](e, { provider: pid, allowEdits: true });
+        if (pid === 'chatgpt') {
+            const r = await handlers['geosmart:chatgptSignIn'](e);
+            ok(P('mock sign-in'), r && r.ok, r);
+        }
+
+        // Host tools end to end.
+        let end = await ask('GS3 host');
+        ok(P('host: run done'), end.type === 'done', events.filter((x) => !['text', 'thinking'].includes(x.type)));
+        const ends = by('tool-end');
+        ok(P('host: compute factored 2^64+1'), ends.some((x) => /h2$/.test(x.id) && x.ok && /274177/.test(x.summary)), ends);
+        ok(P('host: check verdict sent verify'), by('verify').some((v) => v.ok === true && v.text !== 'Checked with compute'), by('verify'));
+        ok(P('host: plan event'), by('plan').length === 1 && by('plan')[0].items.length === 2, by('plan'));
+        ok(P('host: ask_user answered through answer()'), by('ask-user').length === 1 && ends.some((x) => /h4$/.test(x.id) && x.summary === 'Radians'), { ask: by('ask-user'), ends });
+        ok(P('host: verify tool'), by('verify').some((v) => v.text === 'Checked with compute'), by('verify'));
+        ok(P('host: result card'), by('result').length === 1 && by('result')[0].title === 'Factors', by('result'));
+        ok(P('host: kinds'), ['compute', 'plan', 'ask'].every((k) => by('tool-start').some((x) => x.kind === k)), by('tool-start').map((x) => x.kind));
+        ok(P('host: final text'), /^Done\. Results: Reported\./.test(finalText()), finalText());
+
+        // Four page reads in one step.
+        maxInFlight = 0;
+        end = await ask('GS3 parallel');
+        ok(P('parallel: run done'), end.type === 'done', events.filter((x) => !['text', 'thinking'].includes(x.type)));
+        const want = { p1: 'cas:Factor(x^2-1)', p2: 'cas:Expand((x+2)^2)', p3: 'object f', p4: 'cas:Solve(3x=12)' };
+        const pe = by('tool-end');
+        ok(P('parallel: each result belongs to its own call'), Object.entries(want).every(([k, v]) => pe.some((x) => x.id.endsWith(k) && x.summary === v)), pe);
+        ok(P('parallel: calls overlapped in the page'), maxInFlight >= 3, maxInFlight);
+        ok(P('parallel: model got results in call order'), Object.entries(want).every(([k, v]) => new RegExp(k + '=' + v.replace(/[()^+]/g, '\\$&')).test(finalText())), finalText());
+
+        // Playbooks.
+        end = await ask('GS3 playbook');
+        const pb = by('tool-end');
+        ok(P('playbook: two loaded'), end.type === 'done' && pb.length === 2 && pb.every((x) => x.ok) && pb[0].summary === 'CAS' && /Norwegian/.test(pb[1].summary), pb);
+        ok(P('playbook: text reached the model'), /# CAS: solving/.test(finalText()) && /# Norw/i.test(finalText()), finalText());
+        ok(P('playbook: label'), by('tool-start').some((x) => x.name === 'playbook' && x.label === 'Reading the playbook: CAS' && x.kind === 'read'), by('tool-start'));
+
+        // Long run: 6 screenshots and 6 big results.
+        fs.writeFileSync(LOG, '');
+        end = await ask('GS3 long', 30000);
+        ok(P('long: run done'), end.type === 'done', events.filter((x) => !['text', 'thinking'].includes(x.type)));
+        const st = /STATS images=(\d+) max=(\d+) trimmed=(\d+) pairs=(\S+)/.exec(finalText()) || [];
+        ok(P('long: final request has at most 2 images, pairs intact, old results trimmed'), st[1] === '2' && st[4] === 'ok' && +st[3] >= 4 && +st[2] === 20000, finalText());
+        const reqs = logLines().filter((x) => x.scenario === 'long');
+        ok(P('long: every request kept <= 2 images and every call paired'), reqs.length === 7 && reqs.every((x) => x.images <= 2 && x.pairs === 'ok'), reqs);
+
+        // Passing errors: fails twice, then works.
+        end = await ask('GS3 flaky', 30000);
+        const notes = by('notice').filter((x) => x.kind === 'retry');
+        ok(P('flaky: run done after retries'), end.type === 'done' && /Results: 42/.test(finalText()), { end, text: finalText(), notes });
+        ok(P('flaky: two retry notices'), notes.length === 2 && notes[0].attempt === 1 && notes[1].attempt === 2 && notes.every((n) => n.max === 5 && n.seconds >= 1 && /Trying again in \d+ s \(\d of 5\)\./.test(n.message) && !/—/.test(n.message)), notes);
+
+        // Stop while waiting to retry.
+        events = [];
+        await handlers['geosmart:newChat'](e);
+        await handlers['geosmart:ask'](e, { text: 'GS3 down', context: null });
+        const t0 = Date.now();
+        while (!by('notice').length && Date.now() - t0 < 5000) await sleep(10);
+        const t1 = Date.now();
+        await handlers['geosmart:stop'](e);
+        while (!events.some((x) => ['done', 'error', 'stopped'].includes(x.type)) && Date.now() - t1 < 3000) await sleep(5);
+        ok(P('down: Stop during the retry wait is instant'), by('stopped').length === 1 && Date.now() - t1 < 300, { ms: Date.now() - t1, ev: events.map((x) => x.type) });
+    }
+    console.log(`${pass} passed, ${fail} failed`);
+    mock.kill();
+    try { fs.unlinkSync(LOG); } catch (err) { /* gone */ }
+    process.exit(fail ? 1 : 0);
+})().catch((err) => { console.log('CRASH', err); mock.kill(); process.exit(1); });

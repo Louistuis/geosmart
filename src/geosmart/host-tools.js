@@ -1,14 +1,24 @@
 // GeoSmart host tools: run in the main process, never forwarded to the page.
-// compute (sandboxed JavaScript), update_plan, ask_user, present_result, verify.
-// Also gives every tool its contract `kind` and a short human `label`.
+// compute (sandboxed JavaScript), playbook, update_plan, ask_user,
+// present_result, verify. Also gives every tool its contract `kind` and a
+// short human `label`.
 'use strict';
 const compute = require('./compute.js');
+// Maths playbooks (src/geosmart/playbooks, PLAYBOOKS lane): [{ id, title, when }] plus load(id).
+let PLAYBOOKS = [];
+try { PLAYBOOKS = require('./playbooks'); } catch (e) { console.error('GeoSmart playbooks', e); }
+const PLAYBOOK_IDS = PLAYBOOKS.map((p) => p.id);
 
 const TOOLS = [
     {
         name: 'compute',
         description: 'Run JavaScript in a locked sandbox for exact and high-precision maths (no page, no files, no network). The last expression (or `return x`) is the result; print() also shows values; top-level await works. Preloaded: BigInt; math (math.js: evaluate, simplify, derivative, fractions, bignumbers, complex, matrices); Q(a,b) exact rationals; nt (gcd, modpow, modinv, isPrime, factor, divisors, phi, crt, sqrtMod, primitiveRoot, cf, pell, ...); la (exact matrix, det, inverse, rref, rank, nullspace, solve, charpoly); poly (parse, mul, divmod, gcd, squarefree, rationalRoots, sturm, realRoots, roots, interpolate); num (quad, integrate, tanhSinh, root, newton, roots, deriv, ode, minimize, sum, limit, lstsq, polyfit); stats; comb; hp (arbitrary precision); fn("x^2+1") makes a function from a GeoGebra-style expression; check (equal, roots, derivative, integral, definite, solves, limit, all) returns a verdict that is shown to the user as a self-check. save(name, value) keeps a value for later compute calls (read it back with saved.name). Default limit 20 s, "seconds" up to 120.',
         input_schema: { type: 'object', properties: { code: { type: 'string' }, seconds: { type: 'number', description: 'Time limit, 1 to 120 (default 20)' } }, required: ['code'], additionalProperties: false },
+    },
+    {
+        name: 'playbook',
+        description: 'Load one GeoSmart playbook: short, tested GeoGebra rules and recipes for one area (exact command syntax, pitfalls, what each command returns). Load the matching playbook before writing GeoGebra commands or CAS input for that kind of task; the list of ids and when to use each is in the system prompt.',
+        input_schema: { type: 'object', properties: { id: { type: 'string', enum: PLAYBOOK_IDS } }, required: ['id'], additionalProperties: false },
     },
     {
         name: 'update_plan',
@@ -35,7 +45,13 @@ const TOOLS = [
         input_schema: { type: 'object', properties: { ok: { type: 'boolean' }, text: { type: 'string', description: 'Under 100 characters, e.g. "Checked numerically at 200 points"' } }, required: ['ok', 'text'], additionalProperties: false },
     },
 ];
+// No playbooks bundled: offer no playbook tool rather than one that always fails.
+if (!PLAYBOOK_IDS.length) TOOLS.splice(TOOLS.findIndex((t) => t.name === 'playbook'), 1);
 const NAMES = new Set(TOOLS.map((t) => t.name));
+// For the system prompt: one line per playbook.
+function playbookList() {
+    return PLAYBOOKS.map((p) => `- ${p.id}: ${p.when}`).join('\n');
+}
 
 const EDIT = new Set(['run_commands', 'style_object', 'ggb_api', 'set_xml', 'delete_objects', 'set_view']);
 const KIND = { compute: 'compute', verify: 'compute', update_plan: 'plan', present_result: 'plan', ask_user: 'ask', look: 'look' };
@@ -49,6 +65,7 @@ function kindOf(name, editNames) {
 const cut = (s, n) => { s = String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
 const LABELS = {
     compute: () => 'Computing in the sandbox',
+    playbook: (i) => { const p = PLAYBOOKS.find((x) => x.id === i.id); return p ? 'Reading the playbook: ' + cut(p.title.split(':')[0], 50) : 'Reading a playbook'; },
     update_plan: () => 'Updating the plan',
     ask_user: () => 'Asking you a question',
     present_result: (i) => i.title ? 'Presenting: ' + cut(i.title, 50) : 'Presenting the result',
@@ -94,6 +111,12 @@ async function run(name, input, ctx) {
             const summary = r.ok ? cut(r.verdict ? r.verdict.text : (r.hasResult ? r.result : r.output) || 'done', 78) : cut(r.error, 78);
             return r.ok ? { ok: true, result: text, summary } : { ok: false, error: text.replace(/^Error: /, ''), summary };
         }
+        case 'playbook': {
+            const p = PLAYBOOKS.find((x) => x.id === input.id);
+            const text = p && PLAYBOOKS.load ? PLAYBOOKS.load(input.id) : null;
+            if (!text) return { ok: false, error: `No playbook "${input.id}". Ids: ${PLAYBOOK_IDS.join(', ')}.`, summary: 'Not found' };
+            return { ok: true, result: text, summary: cut(p.title.split(':')[0], 78) };
+        }
         case 'update_plan': {
             const items = input.items.map((x, i) => ({ id: 'p' + (i + 1), text: cut(x.text, 120), status: x.status }));
             ctx.emit('plan', { items });
@@ -118,4 +141,4 @@ async function run(name, input, ctx) {
     return { ok: false, error: 'unknown host tool ' + name };
 }
 
-module.exports = { TOOLS, NAMES, run, kindOf, labelOf, ready: compute.ready };
+module.exports = { TOOLS, NAMES, run, kindOf, labelOf, playbookList, PLAYBOOK_IDS, ready: compute.ready };
