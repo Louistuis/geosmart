@@ -8,6 +8,7 @@
 #   OUT=/some/dir ./release.sh   build into another folder
 #   NO_NPM_CI=1 ./release.sh     use vendor/node_modules as it is (still checked against the lockfile)
 #   GS_VERSION=x.y.z ./release.sh  test builds only: write another version into the zips
+#   ./release.sh sums            only write SHA256SUMS and release.json for the zips already in OUT
 #   ./release.sh pin             after the GitHub release exists: check that GitHub's copies match
 #                                release.json, then write site/scripts/release.json for the site
 set -euo pipefail
@@ -18,6 +19,24 @@ OUT="${OUT:-dist}"
 mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"
 REPO=Louistuis/geosmart
 ZIPS=(GeoSmart-macOS.zip GeoSmart-Windows.zip)
+
+# SHA256SUMS and release.json for the zips in $OUT.
+write_sums() {
+  (cd "$OUT" && shasum -a 256 "${ZIPS[@]}" > SHA256SUMS)
+  node - "$OUT" "$VERSION" "${ZIPS[@]}" <<'EOF'
+const fs = require('fs'), path = require('path'), crypto = require('crypto');
+const [out, version, ...zips] = process.argv.slice(2);
+const files = {};
+for (const z of zips) {
+  const buf = fs.readFileSync(path.join(out, z));
+  files[z] = { sha256: crypto.createHash('sha256').update(buf).digest('hex'), bytes: buf.length };
+}
+fs.writeFileSync(path.join(out, 'release.json'), JSON.stringify({ version, tag: 'v' + version, files }, null, 2) + '\n');
+EOF
+}
+
+# Only the sums, for zips that are already in $OUT (for example to pin an older release).
+if [ "${1:-}" = sums ]; then write_sums; cat "$OUT/release.json"; exit 0; fi
 
 if [ "${1:-}" = pin ]; then
   [ -f "$OUT/release.json" ] || { echo "No $OUT/release.json. Run ./release.sh first."; exit 1; }
@@ -95,17 +114,7 @@ perl -pi -e 's/\r?\n/\r\n/' "$W"/*.cmd "$W"/*.ps1
 (cd "$OUT/stage/win" && zip -qr -X "$OUT/GeoSmart-Windows.zip" GeoSmart)
 
 rm -rf "$OUT/stage"
-(cd "$OUT" && shasum -a 256 "${ZIPS[@]}" > SHA256SUMS)
-node - "$OUT" "$VERSION" "${ZIPS[@]}" <<'EOF'
-const fs = require('fs'), path = require('path'), crypto = require('crypto');
-const [out, version, ...zips] = process.argv.slice(2);
-const files = {};
-for (const z of zips) {
-  const buf = fs.readFileSync(path.join(out, z));
-  files[z] = { sha256: crypto.createHash('sha256').update(buf).digest('hex'), bytes: buf.length };
-}
-fs.writeFileSync(path.join(out, 'release.json'), JSON.stringify({ version, tag: 'v' + version, files }, null, 2) + '\n');
-EOF
+write_sums
 ls -l "$OUT"
 cat "$OUT/SHA256SUMS"
 cat <<EOF
