@@ -9,6 +9,8 @@ const path = require('path');
 const fs = require('fs');
 
 const headless = process.env.GEOSMART_HEADLESS === '1';
+// GeoSmart's own version, written by the patcher (app.getVersion() is GeoGebra's).
+const GEOSMART_VERSION = (() => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'version.json'), 'utf8')).version; } catch (e) { return 'dev'; } })();
 // Test switches (debug port, test keys, mock servers, storage overrides) only
 // count in a headless test run; anywhere else they are removed before any
 // provider reads them, so a stray environment cannot redirect keys or open a port.
@@ -580,7 +582,7 @@ function wireIpc() {
             providerName: cur.name,
             effortShown: providerSettings(st).effort,
             efforts: ALL_EFFORTS,
-            version: app.getVersion(),
+            version: GEOSMART_VERSION,
             keyStore: useKeychain ? 'macOS Keychain' : (process.platform === 'win32' ? 'Windows (encrypted for your user account)' : 'encrypted local storage'),
         });
     });
@@ -648,7 +650,7 @@ function wireIpc() {
         const editNames = new Set(EXT.edit.map((t) => t.name));
         const ready = await HOST.ready();
         return {
-            version: app.getVersion(),
+            version: GEOSMART_VERSION,
             compute: ready,
             tools: toolList(getSettings().allowEdits).map((t) => ({ name: t.name, kind: HOST.kindOf(t.name, editNames), label: HOST.labelOf(t.name, {}, lang) })),
         };

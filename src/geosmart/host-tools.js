@@ -82,7 +82,7 @@ const VIEW = { en: { graphics: 'the graphics view', graphics2: 'the second graph
 const CONTROL_NB = { slider: 'en glider', checkbox: 'en avkrysningsboks', button: 'en knapp', input_box: 'et inndatafelt', dropdown: 'en nedtrekksliste' };
 const LABELS = {
     en: {
-        compute: () => 'Computing in the sandbox',
+        compute: () => 'Calculating',
         playbook: (i) => { const p = PLAYBOOKS.find((x) => x.id === i.id); return p ? 'Reading the playbook: ' + cut(p.title.split(':')[0], 50) : 'Reading a playbook'; },
         update_plan: () => 'Updating the plan',
         ask_user: () => 'Asking you a question',
@@ -131,7 +131,7 @@ const LABELS = {
         protocol_step: (i) => 'Showing construction step ' + cut(i.step, 10),
     },
     nb: {
-        compute: () => 'Regner i sandkassen',
+        compute: () => 'Regner ut',
         playbook: (i) => 'Slår opp i veiledningen: ' + (PB_NB[i.id] || cut(i.id, 30)),
         update_plan: () => 'Oppdaterer planen',
         ask_user: () => 'Spør deg',

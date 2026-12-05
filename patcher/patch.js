@@ -207,6 +207,12 @@ fs.rmSync(G, { recursive: true, force: true });
 fs.rmSync(H, { recursive: true, force: true });
 fs.mkdirSync(G, { recursive: true });
 for (const f of fs.readdirSync(path.join(SRC, 'src', 'geosmart'))) fs.cpSync(path.join(SRC, 'src', 'geosmart', f), path.join(G, f), { recursive: true });
+// GeoSmart's own version (the app's version is GeoGebra's), shown in AI Settings.
+{
+    let v = 'dev';
+    try { v = JSON.parse(read(path.join(SRC, 'vendor', 'package.json'))).version || v; } catch (e) { /* keep dev */ }
+    fs.writeFileSync(path.join(G, 'version.json'), JSON.stringify({ version: v }));
+}
 copyVendor(NM, path.join(G, 'vendor', 'node_modules'), false);
 fs.cpSync(path.join(SRC, 'src', 'renderer'), H, { recursive: true });
 const KX = path.join(NM, 'katex');
