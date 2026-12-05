@@ -1702,7 +1702,9 @@
         renderText(r, true);
         if (r.thinkEl) r.thinkEl.querySelector('.gs-think-body').innerHTML = markdown(r.thinkBuf || T.noSummary);
         if (edited) r.bot.append(changesBar(r));
-        if (usage && (usage.input || usage.output)) r.bot.append(h('div', { class: 'gs-usage', title: T.usageTitle }, T.usage(fmtTok((usage.input || 0) + (usage.cacheRead || 0)), fmtTok(usage.output || 0))));
+        // input is uncached input only; all input read is input + cacheRead + cacheWrite.
+        const tokIn = usage ? (+usage.input || 0) + (+usage.cacheRead || 0) + (+usage.cacheWrite || 0) : 0;
+        if (usage && (tokIn || usage.output)) r.bot.append(h('div', { class: 'gs-usage', title: T.usageTitle }, T.usage(fmtTok(tokIn), fmtTok(usage.output || 0))));
         currentRun = null;
         setBusy(false);
         scrollDown();
