@@ -1,6 +1,6 @@
 // Eval-only mock of the Anthropic Messages API (SSE). It answers each eval task with its own key,
 // so a dry run proves the runner and the scoring path end to end without any real model.
-//   node tools/eval/mock-eval.mjs <port> <logfile> [--wrong id,id] [--wrong-every N]
+//   node tools/eval/mock-eval.mjs <port> <logfile> [--wrong id,id] [--wrong-every N] [--slow id,id]
 //   node tools/eval/mock-eval.mjs --compare <logfile> <results.json>   (did every planted wrong answer fail, and nothing else?)
 // Point the hidden app at it with GEOSMART_BASE_URL=http://127.0.0.1:<port> and GEOSMART_TEST_KEY=sk-ant-test-...
 // Styles, chosen per task so every path is used:
@@ -43,6 +43,7 @@ const LOG = argv[1] ?? '/dev/null';
 const opt = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : null; };
 const WRONG = new Set((opt('--wrong') ?? '').split(',').filter(Boolean));
 const WRONG_EVERY = Number(opt('--wrong-every') ?? 0);
+const SLOW = new Set((opt('--slow') ?? '').split(',').filter(Boolean)); // these never answer (tests the runner's timeout)
 const tasks = JSON.parse(readFileSync(join(here, 'tasks.json'), 'utf8'));
 const byPrompt = new Map(tasks.map((t, i) => [t.prompt.trim(), { t, i }]));
 
@@ -126,17 +127,20 @@ http.createServer((req, res) => {
     if (req.method !== 'POST' || !req.url.startsWith('/v1/messages')) { res.writeHead(404); return res.end(); }
     const j = JSON.parse(body);
     const { text, step } = currentQuestion(j.messages);
+    // request sizes in characters, to estimate what a real run sends (tools and system are the same every step)
+    const sizes = { tools: JSON.stringify(j.tools ?? []).length, system: JSON.stringify(j.system ?? '').length, messages: JSON.stringify(j.messages).length, ntools: (j.tools ?? []).length };
     const hit = byPrompt.get(text.trim());
     const evs = [msgStart(j.model)];
     if (!hit) {
-      appendFileSync(LOG, JSON.stringify({ unknown: text.slice(0, 120), step }) + '\n');
+      appendFileSync(LOG, JSON.stringify({ unknown: text.slice(0, 120), step, sizes }) + '\n');
       evs.push(...textBlock(0, 'The eval mock only knows the eval tasks.'), ...end('end_turn', 10));
       return sse(res, evs);
     }
     const { t, i } = hit;
+    if (SLOW.has(t.id)) { appendFileSync(LOG, JSON.stringify({ id: t.id, slow: true, step }) + '\n'); res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write(`event: message_start\ndata: ${JSON.stringify(msgStart(j.model))}\n\n`); return; }
     const wrong = WRONG.has(t.id) || (WRONG_EVERY > 0 && i % WRONG_EVERY === WRONG_EVERY - 1);
     const style = t.check.type === 'object' ? 'construct' : i % 2 ? 'text' : 'result';
-    appendFileSync(LOG, JSON.stringify({ id: t.id, style, wrong, step }) + '\n');
+    appendFileSync(LOG, JSON.stringify({ id: t.id, style, wrong, step, sizes }) + '\n');
     const no = /[æøå]|\b(og|til|det|den|er|på|av|for|med)\b/i.test(t.prompt);
     if (style === 'construct') {
       const fx = FIXTURES[t.id];

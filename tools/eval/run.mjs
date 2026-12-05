@@ -2,6 +2,7 @@
 //   node tools/eval/run.mjs --port 9345 [--ids a,b] [--area geometry] [--level 4-5] [--repeat 1] [--timeout 300] [--out dir]
 //   node tools/eval/run.mjs --port 9345 --selftest      build the canned constructions and test the page checks
 //   node tools/eval/run.mjs --list [--level 4-5]        show which tasks would run
+//   --price 4,20,0.2   USD per million tokens (input, output, cached input) to put a cost in the report
 // It never reads keys: the app answers with whatever provider the person set up in it (or the mock in test mode).
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -23,9 +24,11 @@ const repeat = Number(args.repeat ?? 1);
 const timeoutMs = Number(args.timeout ?? 300) * 1000;
 const outDir = args.out ?? join(here, 'results');
 const [lmin, lmax] = String(args.level ?? '1-5').split('-').map(Number);
+const price = args.price ? String(args.price).split(',').map(Number) : null;
+if (price && (price.length !== 3 || price.some((x) => !Number.isFinite(x)))) { console.error('--price needs three numbers: input,output,cached (USD per million tokens)'); process.exit(2); }
 
 let tasks = JSON.parse(readFileSync(join(here, 'tasks.json'), 'utf8'));
-if (args.ids) { const want = String(args.ids).split(','); const unknown = want.filter((id) => !tasks.some((t) => t.id === id)); if (unknown.length) { console.error(`unknown task ids: ${unknown.join(', ')}`); process.exit(2); } tasks = tasks.filter((t) => want.includes(t.id)); }
+if (args.ids) { const want = String(args.ids).split(','); const unknown = want.filter((id) => !tasks.some((t) => t.id === id)); if (unknown.length) { console.error(`unknown task ids: ${unknown.join(', ')}`); process.exit(2); } tasks = want.map((id) => tasks.find((t) => t.id === id)); }
 if (args.area) tasks = tasks.filter((t) => t.area === args.area);
 tasks = tasks.filter((t) => t.level >= lmin && t.level <= (lmax || lmin));
 if (args.list) { for (const t of tasks) console.log(`${t.id.padEnd(28)} L${t.level} ${t.area.padEnd(16)} ${t.check.type}`); console.log(`${tasks.length} tasks`); process.exit(0); }
@@ -168,7 +171,8 @@ await waitReady();
 await installRecorder();
 if (args.selftest) { const bad = await selftest(); close(); process.exit(bad ? 1 : 0); }
 const app = await appInfo();
-console.log(`app: GeoSmart ${app.version}, ${app.provider} ${app.model}, effort ${app.effort}${app.hasKey ? '' : ' (NO KEY SET: set one in the app first)'}`);
+console.log(`app: GeoSmart ${app.version}, ${app.provider} ${app.model}, effort ${app.effort}`);
+if (!app.hasKey) console.log(`${app.provider} has no key or sign-in in this app. Set it up in GeoSmart Settings first; the runner never handles keys.`);
 if (!app.hasKey) { close(); process.exit(2); }
 
 mkdirSync(outDir, { recursive: true });
@@ -176,7 +180,7 @@ const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
 const jsonPath = join(outDir, `results-${stamp}.json`);
 const mdPath = join(outDir, `results-${stamp}.md`);
 const results = [];
-const meta = { started: new Date().toISOString(), port, app, repeat, timeoutSeconds: timeoutMs / 1000, filter: { ids: args.ids ?? null, area: args.area ?? null, level: `${lmin}-${lmax || lmin}` } };
+const meta = { started: new Date().toISOString(), port, app, repeat, timeoutSeconds: timeoutMs / 1000, price, filter: { ids: args.ids ?? null, area: args.area ?? null, level: `${lmin}-${lmax || lmin}` } };
 const save = () => writeFileSync(jsonPath, JSON.stringify({ ...meta, finished: new Date().toISOString(), results }, null, 1));
 function report() {
   const group = (key) => {
@@ -185,13 +189,15 @@ function report() {
     return Object.entries(g).sort(([a], [b]) => (isNaN(a) ? a.localeCompare(b) : a - b)).map(([k, [p, n]]) => `| ${k} | ${p}/${n} | ${Math.round((100 * p) / n)}% |`).join('\n');
   };
   const pass = results.filter((r) => r.pass).length;
-  const tok = results.reduce((s, r) => s + (r.usage ? (r.usage.input || 0) + (r.usage.cacheRead || 0) : 0), 0);
-  const out = results.reduce((s, r) => s + (r.usage ? r.usage.output || 0 : 0), 0);
+  const sum = (f) => results.reduce((s, r) => s + (r.usage ? r.usage[f] || 0 : 0), 0);
+  const inp = sum('input'), cached = sum('cacheRead'), out = sum('output');
+  const usd = price ? (inp * price[0] + out * price[1] + cached * price[2]) / 1e6 : null;
+  const cost = usd === null ? '' : ` Cost about $${usd.toFixed(2)} at $${price.join(' / $')} per million tokens (input / output / cached), $${(usd / Math.max(1, results.length)).toFixed(3)} per task.`;
   const secs = results.reduce((s, r) => s + (r.seconds || 0), 0);
   const esc = (s) => String(s ?? '').replace(/\|/g, '\\|').replace(/\s+/g, ' ').slice(0, 80);
   const rows = results.map((r) => `| ${r.id} | ${r.level} | ${r.pass ? 'PASS' : 'FAIL'} | ${r.end ?? 'error'} | ${r.seconds ?? ''} | ${r.tools ?? ''} | ${r.scoredFrom ?? ''} | ${esc(r.error ? 'error: ' + r.error : typeof r.got === 'string' ? r.got : JSON.stringify(r.got))} |`).join('\n');
   const md = `# GeoSmart eval ${stamp}\n\n${app.provider} ${app.model}, effort ${app.effort}, GeoSmart ${app.version}. Repeat ${repeat}, timeout ${timeoutMs / 1000} s.\n\n` +
-    `**Total: ${pass}/${results.length}** (${results.length ? Math.round((100 * pass) / results.length) : 0}%). Time ${Math.round(secs / 60)} min. Tokens: ${tok} in, ${out} out.\n\n` +
+    `**Total: ${pass}/${results.length}** (${results.length ? Math.round((100 * pass) / results.length) : 0}%). Time ${Math.round(secs / 60)} min. Tokens: ${inp} input, ${cached} cached input, ${out} output.${cost}\n\n` +
     `| Area | Pass | % |\n|---|---|---|\n${group('area')}\n\n| Level | Pass | % |\n|---|---|---|\n${group('level')}\n\n` +
     `| Task | Level | Result | End | s | Tools | Scored from | Got |\n|---|---|---|---|---|---|---|---|\n${rows}\n`;
   writeFileSync(mdPath, md);
