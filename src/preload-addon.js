@@ -1,7 +1,8 @@
 // GeoSmart: appended to GeoGebra's own preload.js by patch.sh.
 // A narrow bridge for the page. The API key only goes in (when the user types
-// it into Settings) and is never handed back to the page.
-{
+// it into Settings) and is never handed back to the page. Only GeoGebra's own
+// app: page gets the bridge; main checks the sender frame on every call too.
+if (typeof location === 'object' && location.protocol === 'app:') {
     const { contextBridge: gsBridge, ipcRenderer: gsIpc } = require('electron');
     gsBridge.exposeInMainWorld('geosmartHost', {
         getSettings: () => gsIpc.invoke('geosmart:getSettings'),
@@ -18,6 +19,7 @@
         openExternal: (url) => gsIpc.invoke('geosmart:openExternal', url),
         answer: (id, value) => gsIpc.invoke('geosmart:answer', id, value),
         capabilities: () => gsIpc.invoke('geosmart:capabilities'),
+        settingsOpen: (open) => gsIpc.invoke('geosmart:settingsOpen', !!open),
         onEvent: (fn) => gsIpc.on('geosmart:event', (_e, ev) => fn(ev)),
         onMenu: (fn) => gsIpc.on('geosmart:menu', (_e, action) => fn(action)),
         testShot: (name) => gsIpc.invoke('geosmart:shot', name),

@@ -59,7 +59,7 @@ function make({ id, name, plan, getToken }) {
         },
     };
 
-    async function once({ key, settings, tools, system, hist, signal, emit, usage }, effort) {
+    async function once({ key, settings, tools, system, hist, signal, emit, usage, cacheKey }, effort) {
         const token = plan ? await getToken() : key;
         const fns = tools.map((t) => ({ type: 'function', name: t.name, description: t.description, parameters: t.input_schema, strict: false }));
         const body = {
@@ -73,6 +73,10 @@ function make({ id, name, plan, getToken }) {
             stream: true,
             parallel_tool_calls: true,
         };
+        // OpenAI caches long prompt prefixes by itself. The front of every
+        // request (developer prompt, tools) is the same each step; one random
+        // key per conversation keeps its steps on the same cache.
+        if (cacheKey) body.prompt_cache_key = cacheKey;
         if (!plan) body.max_output_tokens = 32000;
         const res = await postStream(`${BASE()}/responses`, { authorization: 'Bearer ' + token }, body, signal);
         let final = null, failed = null;
@@ -98,7 +102,13 @@ function make({ id, name, plan, getToken }) {
                 failed = j.error || j;
             }
         }
-        if (failed) { const err = new ProviderError(400, failed.message || 'failed', JSON.stringify(failed)); err.code = failed.code || ''; throw err; }
+        if (failed) {
+            // Errors inside the stream carry a code, not an HTTP status; map the
+            // passing ones so retry.js retries them.
+            const code = String(failed.code || failed.type || '');
+            const status = /rate_limit/.test(code) ? 429 : /server_error|overloaded|internal|timeout/.test(code) ? 500 : 400;
+            const err = new ProviderError(status, failed.message || 'failed', JSON.stringify(failed)); err.code = code; throw err;
+        }
         if (!final) throw new ProviderError(502, 'The stream ended early.');
         const u = final.usage || {};
         const cached = (u.input_tokens_details && u.input_tokens_details.cached_tokens) || 0;

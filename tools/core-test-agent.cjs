@@ -29,20 +29,39 @@ G.attach({ webContents: { setBackgroundThrottling() {}, on() {}, setWindowOpenHa
 
 const events = [];
 const pageCalls = [];
+const FRAME = { url: 'app://html/classic.html?&lang=en_US', parent: null };
 const wc = {
     id: 1, isDestroyed: () => false, once() {},
-    send: (ch, ev) => { if (ch !== 'geosmart:event') return; events.push(ev); if (ev.type === 'ask-user') setTimeout(() => Promise.resolve(handlers['geosmart:answer']({ sender: wc }, ev.id, 'Radians')).then((r) => events.push({ type: 'answered', ok: r })), 50); },
+    send: (ch, ev) => { if (ch !== 'geosmart:event') return; events.push(ev); if (ev.type === 'ask-user') setTimeout(() => Promise.resolve(handlers['geosmart:answer']({ sender: wc, senderFrame: FRAME }, ev.id, 'Radians')).then((r) => events.push({ type: 'answered', ok: r })), 50); },
     executeJavaScript: async (code) => { pageCalls.push(code.slice(0, 80)); return { ok: true, result: 'page ok', summary: 'ok' }; },
 };
-const e = { sender: wc };
+const e = { sender: wc, senderFrame: FRAME };
 let pass = 0, fail = 0;
 const ok = (n, c, d) => { if (c) pass++; else { fail++; console.log('FAIL', n, d === undefined ? '' : JSON.stringify(d).slice(0, 600)); } };
 const mock = spawn(process.execPath, [path.join(ROOT, 'tools/mock-api.mjs'), PORT, '/dev/null', 'full'], { stdio: 'ignore' });
 (async () => {
     await new Promise((r) => setTimeout(r, 600));
     const caps = await handlers['geosmart:capabilities'](e);
-    ok('capabilities lists host tools with kinds', ['compute:compute', 'update_plan:plan', 'ask_user:ask', 'present_result:plan', 'verify:compute', 'look:look', 'run_commands:edit', 'cas:read'].every((x) => caps.tools.some((t) => t.name + ':' + t.kind === x)), caps.tools.map((t) => t.name + ':' + t.kind));
+    ok('capabilities lists host tools with kinds', ['playbook:read', 'compute:compute', 'update_plan:plan', 'ask_user:ask', 'present_result:plan', 'verify:compute', 'look:look', 'run_commands:edit', 'cas:read'].every((x) => caps.tools.some((t) => t.name + ':' + t.kind === x)), caps.tools.map((t) => t.name + ':' + t.kind));
+    const capsNb = await handlers['geosmart:capabilities']({ sender: wc, senderFrame: { url: 'app://html/classic.html?&lang=nb_NO', parent: null } });
+    ok('capabilities from a Norwegian page have Norwegian labels', capsNb.tools.find((t) => t.name === 'get_construction').label === 'Leser konstruksjonen' && capsNb.tools.find((t) => t.name === 'highlight').label === 'Markerer objekter', capsNb.tools.slice(0, 5));
     ok('capabilities version and compute', caps.version === '6.0-test' && caps.compute.ok && caps.compute.math, caps);
+    // The system prompt names only tools that exist (or their fields), lists every playbook, has no em dashes.
+    const sys = G._test.system;
+    const all = G._test.toolList(true);
+    const names = new Set(all.map((t) => t.name));
+    const schemaText = JSON.stringify(all) + require('fs').readFileSync(path.join(ROOT, 'src/geosmart/ext-tools.js'), 'utf8');
+    const stray = [...new Set(sys.match(/\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/g))].filter((id) => !names.has(id) && !schemaText.includes(id));
+    ok('prompt names no tool that does not exist', stray.length === 0, stray);
+    const HOSTT = require(path.join(ROOT, 'src/geosmart/host-tools.js'));
+    const editNames = new Set(require(path.join(ROOT, 'src/geosmart/ext-tools.js')).edit.map((t) => t.name));
+    ok('the four returning extension tools are offered with their kinds', ['export_view:look', 'filmstrip:look', 'highlight:read', 'wait_for_user:read'].every((x) => { const [n, k] = x.split(':'); return names.has(n) && HOSTT.kindOf(n, editNames) === k; }), [...names]);
+    ok('every offered tool has its own label in English and Norwegian', all.every((t) => HOSTT.LABELS.en[t.name] && HOSTT.LABELS.nb[t.name]), all.filter((t) => !HOSTT.LABELS.en[t.name] || !HOSTT.LABELS.nb[t.name]).map((t) => t.name));
+    ok('no em dashes in any label', ['en', 'nb'].every((l) => all.every((t) => !/\u2014/.test(HOSTT.labelOf(t.name, {}, l)))));
+    const PB = require(path.join(ROOT, 'src/geosmart/playbooks'));
+    ok('prompt lists every playbook id', PB.length === 12 && PB.every((p) => sys.includes(`- ${p.id}: `)), PB.map((p) => p.id));
+    ok('playbook tool offered with all ids, edits on or off', [true, false].every((on) => { const t = G._test.toolList(on).find((x) => x.name === 'playbook'); return t && t.input_schema.properties.id.enum.length === 12; }));
+    ok('prompt has no em dashes', !/\u2014/.test(sys));
     await handlers['geosmart:setSettings'](e, { provider: 'anthropic', allowEdits: true });
     handlers['geosmart:ask'](e, { text: 'GS3 host', context: null });
     const t0 = Date.now();
@@ -71,6 +90,24 @@ const mock = spawn(process.execPath, [path.join(ROOT, 'tools/mock-api.mjs'), POR
     const t1 = Date.now();
     while (!events.some((x) => ['done', 'error', 'stopped'].includes(x.type)) && Date.now() - t1 < 20000) await new Promise((r) => setTimeout(r, 100));
     ok('stop during a question ends the run as stopped', events.some((x) => x.type === 'stopped'), events.map((x) => x.type));
+    // New chat while a question waits: the run ends as stopped, nothing throws,
+    // and the new chat starts from an empty, well-formed history.
+    let unhandled = null;
+    process.on('unhandledRejection', (r) => { unhandled = r; });
+    events.length = 0;
+    wc.send = (ch, ev) => { if (ev.type === 'ask-user') { events.push(ev); setTimeout(() => handlers['geosmart:newChat'](e), 50); return; } saveSend(ch, ev); };
+    await handlers['geosmart:newChat'](e);
+    handlers['geosmart:ask'](e, { text: 'GS3 host third', context: null });
+    const t2 = Date.now();
+    while (!events.some((x) => ['done', 'error', 'stopped'].includes(x.type)) && Date.now() - t2 < 20000) await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, 200));
+    ok('new chat during a question: stopped, nothing thrown', events.some((x) => x.type === 'stopped') && !unhandled, { types: events.map((x) => x.type), unhandled: String(unhandled) });
+    wc.send = saveSend;
+    events.length = 0;
+    handlers['geosmart:ask'](e, { text: 'draw g', context: null });
+    const t3 = Date.now();
+    while (!events.some((x) => ['done', 'error', 'stopped'].includes(x.type)) && Date.now() - t3 < 20000) await new Promise((r) => setTimeout(r, 50));
+    ok('the next chat runs normally', events.some((x) => x.type === 'done') && !unhandled, events.filter((x) => !['text', 'thinking'].includes(x.type)));
     console.log(`${pass} passed, ${fail} failed`);
     mock.kill();
     process.exit(fail ? 1 : 0);

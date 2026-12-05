@@ -35,6 +35,7 @@ New in 3:
 
 - `answer(id, value)` for `ask-user`.
 - `capabilities()` resolves to `{ version, tools: [{ name, kind, label }] }` so the panel can show what the AI can do.
+- `settingsOpen(open)` tells main whether AI Settings is open; keys, provider, edits and ChatGPT sign-in only change while it is (see Core notes, Security).
 
 ## Testing rules
 
@@ -42,23 +43,64 @@ One hidden test app at a time on this machine. Take the lock, build, run, kill, 
 
 ## Core notes
 
-- Host tools run in the main process and never reach the page: `compute`, `update_plan`, `ask_user`, `present_result`, `verify` (`src/geosmart/host-tools.js`). They are offered whether or not edits are allowed.
-- `tool-start` kinds: `compute` (compute, verify), `plan` (update_plan, present_result), `ask` (ask_user), `look`, `edit` (built-in edit tools and every tool in `EXT.edit`), `read` (everything else). Labels come from `labelOf` in `host-tools.js`; unknown tools get their name in words ("find_thing" becomes "Find thing").
+- Host tools run in the main process and never reach the page: `compute`, `playbook`, `update_plan`, `ask_user`, `present_result`, `verify` (`src/geosmart/host-tools.js`). They are offered whether or not edits are allowed.
+- `tool-start` kinds: `compute` (compute, verify), `plan` (update_plan, present_result), `ask` (ask_user), `look` (look, export_view, filmstrip), `edit` (built-in edit tools and every tool in `EXT.edit`), `read` (everything else, including `playbook`, `highlight` and `wait_for_user`, so the panel lists them as steps).
+- Labels come from `labelOf` in `host-tools.js`, in English or Norwegian. Every one of the 46 tools has its own label in both languages. The language follows the same rule as the panel: the page URL's `lang` (`nb`, `nn` or `no` gives Norwegian), read from the sender frame on `ask` and `capabilities`. Unknown tools get their name in words ("find_thing" becomes "Find thing"), and a label never ends in a dangling ":" or "of" when there is no input.
+- Steps: when every call in a step reads or computes, core starts them all at once. Host tools (compute, playbook) and window screenshots really run in parallel; the page queues its own tools and runs them one at a time (Extension notes). Nothing in core relies on page tools overlapping, and results go back to the model in call order. Proven with the mock (`GS3 parallel`): a 400 ms compute finished after four page reads that ran one at a time, and every result matched its call.
 - `plan` item ids are `p1`, `p2`, ... in list order. `ask-user` ids are `ask<n>`; `options` is left out when there are none, and `allowText` is always true then.
 - A `check.*` verdict returned by `compute` sends `verify` by itself; the model calls the `verify` tool only for checks done another way.
-- `progress` is `{ step, max }` per model step (max 80). On the ChatGPT plan path (its own loop) it counts tool calls and `max` is 0 (unknown).
+- `progress` is `{ step, max }` per model step (max 80). All four providers (Claude, OpenAI, ChatGPT plan, Gemini) run through the same step loop.
 - `capabilities()` also returns `compute: { ok, math }` (math is true when math.js is bundled).
-- `answer(id, value)` resolves to true when the question was still waiting. Stop and New chat end a waiting question.
+- `answer(id, value)` resolves to true when the question was still waiting. Stop and New chat end a waiting question; the run then ends with `stopped`.
 - Test switches (`GEOSMART_DEBUG_PORT`, `GEOSMART_TEST_KEY*`, `GEOSMART_*BASE_URL`, `GEOSMART_CHATGPT_AUTH_URL`, `GEOSMART_FORCE_SAFESTORAGE`, `GEOSMART_MEMORY_SECRETS`, `GEOSMART_SHOT_DIR`, `GEOSMART_TEST_STORE`) only count when `GEOSMART_HEADLESS=1`.
-- The GeoGebra window only navigates to its own `app:` page and local `file:` pages (the hidden app showed `location.protocol` is `app:`); https links (navigation or `window.open`) go to the browser, everything else is denied (`guardNavigation`). Not run in the real app yet.
-- Not built yet (audit F-01, F-02): sender-frame origin checks on `geosmart:*` IPC and `geosmart:settingsOpen(bool)`.
+- The GeoGebra window only navigates to its own `app:` page and local `file:` pages; https links (navigation or `window.open`) go to the browser, everything else is denied (`guardNavigation`). In the hidden app a page-initiated navigation to http stayed on `app:`.
+
+### Security (audit F-01, F-02)
+
+- Every `geosmart:*` channel answers only GeoGebra's own page in the window's top frame: `e.senderFrame.url` must be `app://html/<name>.html` (the real URL is `app://html/classic.html?&lang=...`). Anything else (a web page, `file:`, an iframe, a destroyed frame) gets a rejected promise, "GeoSmart: not allowed from this page.", and a console warning (`src/geosmart/guard.js`).
+- The preload only exposes `window.geosmartHost` when `location.protocol` is `app:`. In the hidden app a browser-side navigation to a web page left it `undefined`.
+- **`geosmartHost.settingsOpen(open)`** (channel `geosmart:settingsOpen`, resolves `true`). PANEL: call `settingsOpen(false)` once when the panel loads (this arms the gate), `settingsOpen(true)` when AI Settings opens and `settingsOpen(false)` when it closes. Until a window has called it at all, everything is allowed. While it is reported closed:
+  - `setKey` rejects with "Open AI Settings to change this."
+  - `clearKey`, `chatgptSignIn` and `chatgptSignOut` resolve `{ ok: false, message: "Open AI Settings to change this." }`.
+  - `setSettings` drops changes to `provider` and `allowEdits` and applies the rest (theme, showThinking, effort, a model within the current provider). The result then also has `refused: ["allowEdits", ...]` and `message`; these two fields are never stored. Sending the current value again is not a change.
+  - So the edits chip and the model popover must either call `settingsOpen(true)` before `setSettings({ allowEdits })` or `setSettings({ provider })` and `settingsOpen(false)` after, or check `refused` and open AI Settings.
+  - The gate is per window. It is defence in depth: a script that got into the page can call `settingsOpen(true)` itself. The real fixes are the renderer's link handling (F-01) and the sender checks above (F-02).
+- `setKey` and `clearKey` never touch the ChatGPT session; only sign-in and sign-out do.
+- `ask` while a run is active: the second ask gets an `error` event with `busy: true` and the message "The AI is already working on something. Stop it first." The claim is taken before any await, so two quick asks cannot both start.
+- `openExternal(url)` resolves `true` when it opened the link, `false` when refused: only `https:` with a host and no user or password, under 2048 characters, at most 3 at once and then one every 4 s. Page navigations to https share the same limit.
+
+### Long runs
+
+- Before each model step `src/geosmart/history.js` compacts the conversation for the provider's format, in epochs so the prompt cache keeps working: nothing old changes until there are more than 6 screenshots or more than 40 000 characters over the cap in old results. Then, in one go, all but the newest 2 screenshots become the note "[Older screenshot removed ...]" and every text result older than the last 2 result batches is cut to 8000 characters (head and tail kept, `[trimmed N characters]` in the middle). Only result content changes; no message or item is added or removed, so every call keeps its result. With the mock (`GS3 long`, 10 steps) old content changed in only 2 of 11 requests on every provider, every request had at most 6 images and every call stayed paired.
+- Passing API errors (429 without a quota or daily limit, 5xx, 529 and overloaded errors, errors inside the stream, dropped connections) retry up to 5 times with backoff 1, 2, 4, 8, 16 s (Retry-After and Gemini's retryDelay win, up to 60 s). Before each wait the panel gets:
+  - `notice` `{ kind: "retry", message, provider, why, attempt, max, seconds, discardPartial }`. `why` is `rate`, `busy`, `server` or `network`; `message` is English, for example "Claude is overloaded. Trying again in 2 s (1 of 5)." PANEL may build a Norwegian line from the fields. When `discardPartial` is true the failed attempt had already streamed text or tool-pending cards for this step; they will come again.
+  - Stop during a wait ends the run at once (`stopped`; measured 7 ms in the hidden app).
+
+### Prompt caching and usage
+
+- Claude: 4 cache breakpoints at most per request: the last tool, the system block, the user message the previous request ended on (so this request reads exactly what that one wrote) and the last message. The markers go on copies; the stored history never has `cache_control`, and thinking blocks are never marked (`cachedMessages` in `providers/anthropic.js`).
+- OpenAI and ChatGPT plan: prefixes are cached by OpenAI. The front of every request (developer prompt, tools, reasoning settings) is the same each step, and each conversation sends one random `prompt_cache_key` (`geosmart-<uuid>`, new after New chat or a provider switch).
+- Gemini: implicit prefix caching only; the request front is stable. No explicit cache objects.
+- `done` usage is `{ input, output, cacheRead, cacheWrite }`. `input` is uncached input only; all input tokens are `input + cacheRead + cacheWrite`. `cacheWrite` is only non-zero for Claude. Gemini no longer counts cached input twice. PANEL: the "in" number should be `input + cacheRead + cacheWrite` (today it leaves out `cacheWrite`).
+- Mock proof (10 steps, `tools/core-test-providers.cjs`): Claude read 270k tokens from cache and wrote 87k, with no uncached input; between compaction epochs each step read everything the step before wrote. OpenAI, ChatGPT and Gemini reused about 74% of input from the prefix cache. The same shapes passed the mock's checks from the hidden app (26 Claude requests, 10 steps with real screenshots). The mock rejects a Claude request with more than 4 breakpoints, a marked thinking block, or a missing tool, system, previous-end or last-message breakpoint, and an OpenAI request without `prompt_cache_key` or with a changed front.
+
+### Mock scenarios (`tools/mock-api.mjs`)
+
+- The latest user message picks a script that runs the same on Claude, OpenAI, ChatGPT plan and Gemini: `GS3 host` (compute, plan, ask_user, verify, present_result), `GS3 parallel` (a slow compute and four page reads in one step), `GS3 playbook`, `GS3 long` (10 steps), `GS3 flaky` (fails twice, then works), `GS3 down` (always fails, for Stop). Call ids are `toolu_<tag><n>`, `call_<tag><n>` or `g_<tag><n>`. The mock now also accepts the brief's OpenAI test key `sk-test-openai-000000000000`. The default, `demo` and `full` flows are unchanged.
+- Node tests: `tools/core-test-ipc.cjs` (guards), `tools/core-test-retry.cjs` (retry and trimming), `tools/core-test-providers.cjs` (every scenario on every provider, real agent loop).
+
 ## Extension notes
 
-- Tools in `src/geosmart/ext-tools.js` (24). Read: find_objects, dependency_graph, checkpoint, evaluate, cas_batch, sample_function, analyze_function, prove, fit_data, solve_ode, read_cells, read_cas, view_state, construction_protocol, user_activity. Edit: build, restore_checkpoint, set_properties, add_control, place_text, set_script, animate, write_cells, protocol_step.
-- `window.GeoSmartExt.context()` returns one short paragraph (user selection, what the user changed since the last AI turn, active tool) for the panel or CORE to add to a turn's context. Turn start and end are detected from `runTool('__begin')` and `runTool('__end')`.
-- Dropped for now: export_view, filmstrip, highlight, wait_for_user. Their page code is still in `geosmart-ext.js` but has no schema: in the hidden app export_view and highlight kept the renderer at 100% CPU and froze the page. Not debugged yet.
-- set_script cannot remove a script (GeoGebra's XML merge keeps the old one), so an empty script is refused.
-- Regression check: with the hidden app on port P, `node tools/cdp.mjs P @tools/ext-check.js`, repeated until it prints the table (it replaces the construction). `localStorage.gsxLast` names the check that ran last if the page hangs.
+- Tools in `src/geosmart/ext-tools.js` (28). Read: find_objects, dependency_graph, checkpoint, evaluate, cas_batch, sample_function, analyze_function, prove, fit_data, solve_ode, read_cells, read_cas, view_state, construction_protocol, export_view, filmstrip, highlight, wait_for_user, user_activity. Edit: build, restore_checkpoint, set_properties, add_control, place_text, set_script, animate, write_cells, protocol_step.
+- The wave-1 freeze was `setRounding`, not sampling: `scratch()` set 13 significant figures and back on every tool call. Each call recomputes the whole construction (update scripts run, random numbers change) and, once the CAS or prover has run, costs about five times the last (130 ms, 540 ms, 2.8 s, then `UpdateConstruction` alone took 3.7 s) until the renderer sits at 100% CPU. No page code may call `setRounding`; ext-check fails if any tool does. Full precision now comes from `getValue`, coordinates, `getListValue` and `fullValue()` (an independent copy's XML).
+- Shapes for highlight and export_view come from `geomOf()`: plain JS from `getValue` expressions (`x(Point(c, 0.25))`, `f(1.5)`, `x(Vertex(poly, 2))`, `x(Corner(text, 1))`, checked to add no objects) and XML (line equations, conic matrices, slider and button positions). No GeoGebra lists. Highlights follow moving objects, re-sampling within 24 ms per 120 ms tick, and the ticker stops when nothing is shown or the page is hidden.
+- export_view with objects or a region inside the visible window crops a sharper whole-view export, so the user's view is never moved; only regions outside it move the view and back (which can leave a rounding-error change in its scale).
+- Tool bodies run one at a time (a promise chain in `def()`), because core runs read calls of one step in parallel and a tool that pauses could let another `scratch()` delete its helpers. wait_for_user holds the lock only for its own GeoGebra work, never while waiting.
+- wait_for_user ends on Skip, timeout, the panel's Stop (menu `stop`, events `stopped` and `error`) and `runTool('__end')`.
+- set_script with `""` removes a script. GeoGebra merges element XML and its reader skips empty script attributes, so the slot is set to a one-space script that does nothing (`readScripts` treats blank as none). A true removal would need a whole-file `setXML`.
+- GeoGebra's messages follow its UI language (Louis: nb) with localized command names in the syntax help, while `evalCommand` only takes English names (`Midtpunkt(A, B)` is "Unknown command" even in nb). `cleanErr()` translates messages back with the language tables GeoGebra loaded in the page (`window.__GGB__keysVar[lang]`: `menu` Error.* phrases, `command` names). Object types, `getCommandString(n, false)`, booleans and CAS output are English in nb too.
+- `window.GeoSmartExt.context()` returns one short paragraph, or '' when there is nothing to say: what the user has selected, what they added, deleted or changed since the AI's last turn, their last few actions ("moved U to (3.5, 3) (4 s ago)") and the active tool. It is synchronous and cheap. PANEL or CORE should append it to the turn context (for example in the panel's `buildContext`). Turn start and end are detected from `runTool('__begin')` and `runTool('__end')`.
+- Regression check: with the hidden app on port P, `node tools/cdp.mjs P @tools/ext-check.js`, repeated until it prints the table (it replaces the construction). `localStorage.gsxLast` names the check that ran last if the page hangs. Run it with `LANG=nb_NO.UTF-8` too.
 ## Panel notes
 
 What `src/renderer/geosmart.js` does with the events above (PANEL lane, GeoSmart 3):

@@ -30,6 +30,13 @@ const MAX_STEPS = 80; // long, hard runs; the panel sees each step as `progress`
 let EXT = { read: [], edit: [], prompt: '' };
 try { EXT = Object.assign(EXT, require('./ext-tools.js')); } catch (e) { console.error('GeoSmart ext tools', e); }
 const HOST = require('./host-tools.js');
+const GUARD = require('./guard.js');
+const HISTORY = require('./history.js');
+const RETRY = require('./retry.js');
+function retryMessage(name, r) {
+    const what = { rate: `${name} is limiting requests`, busy: `${name} is overloaded`, server: `${name} had a server error`, network: `Lost the connection to ${name}` }[r.why] || `${name} did not answer`;
+    return `${what}. Trying again in ${r.seconds} s (${r.attempt} of ${r.max}).`;
+}
 
 // ---------- settings ----------
 let store = null;
@@ -295,24 +302,31 @@ function validateInput(tool, input) {
     return null;
 }
 
+const PLAYBOOK_LIST = HOST.playbookList();
+const PLAYBOOK_PROMPT = PLAYBOOK_LIST ? `
+Playbooks (load with the playbook tool; each once per conversation is enough):
+${PLAYBOOK_LIST}
+` : '';
 const SYSTEM_PROMPT = `You are GeoSmart, a strong mathematician working inside GeoGebra Classic 6 on the user's computer. You have full control of their live GeoGebra (every view, object, style, setting and script) and a sandbox for exact and high-precision computation.
 
 How to work:
-- The user's message may start with a <context> block describing what they right-clicked and the current construction. Use it; call get_construction when you need more.
+- The user's message may start with a <context> block (what they selected or right-clicked, recent changes, the construction). Use it; call get_construction when you need more.
+- Syntax: before you write GeoGebra commands or CAS input for a kind of task, load the matching playbook (list at the end). They hold tested syntax and the pitfalls that cost retries.
 - Plan: for tasks with 3 or more steps, call update_plan first and keep it current. Skip it for quick answers.
-- Compute: never do arithmetic or algebra in your head. Use cas for symbolic work (solve, factor, integrate, limits) and compute for anything exact, big, numeric or iterative (BigInt, number theory, exact matrices, polynomials, quadrature, ODEs, statistics, search). Run independent reads and computations in the same step; they run in parallel.
-- Construct: when asked to draw, build, change or fix something, just do it. Use clear colours, sensible names and a view that frames the result. For anything non-trivial, call look once at the end (view "window" when the result is in the CAS, Spreadsheet, Algebra or 3D view).
-- Verify: check every important answer a second, independent way before you state it: a CAS result with compute (check.equal, check.roots, check.solves, check.integral, check.limit, which report to the user automatically), or by substitution and numeric sampling, then call verify for checks done outside check.*. If the two disagree, find out why before answering.
+- Compute: never do arithmetic or algebra in your head. Use cas for symbolic work (solve, factor, integrate, limits) and compute for anything exact, big, numeric or iterative (BigInt, number theory, exact matrices, polynomials, quadrature, ODEs, statistics, search). Put independent reads and computations in the same step: one step instead of several, and compute calls run in parallel.
+- Construct: when asked to draw, build, change or fix something, just do it. Use clear colours, sensible names and a view that frames the result. For anything non-trivial, call look once at the end (view "3d" for the 3D view, "window" when the result is in the CAS, Spreadsheet or Algebra view; export_view to check small details).
+- Verify: check every important answer a second, independent way before you state it. compute's check.equal, check.roots, check.solves, check.integral and check.limit report to the user by themselves; for any other check (substitution, numeric sampling) call verify with the outcome. If two methods disagree, find out why before answering.
 - Present: for a solved problem, call present_result once with the checked answer, then reply briefly. Show the key steps a student needs, not every keystroke.
 - Ask only when a wrong guess would waste real work (ask_user); otherwise pick a sensible default and say which.
 - Never delete or overwrite objects the user did not ask you to change. If something fails, read the error and try a corrected form once or twice, then tell the user.
-- If edits are disabled you only have read tools: explain what the user could type instead, in a \`\`\`ggb block.
+- If edits are off you can read, compute and explain but not change the construction: give the commands the user could type in a \`\`\`ggb block.
+- In long runs, older screenshots and long old tool results are shortened. Call the tool again when you need them.
 
 Which tool:
 - run_commands: Input-bar commands, English names. Covers almost everything: objects, sliders, lists, sequences, 3D, spreadsheet cells and scripting commands.
 - style_object: colour, thickness, line style, point size, filling, caption, label, fixed.
-- ggb_api: any ggbApplet method (exact values, animation, traces, layers, perspective, axes, grid, graphics options, rounding, tools, click and update scripts, export). Call list_api if unsure a method exists.
-- get_xml / set_xml (merge): settings no command or API reaches, such as conditional visibility, dynamic colours, label offsets, tooltips and fonts. Read the object's XML first and send back a complete <element>.
+- ggb_api: any ggbApplet method (exact values, animation, traces, layers, perspective, axes, grid, graphics options, rounding, tools, export). Call list_api if unsure a method exists.
+- get_xml / set_xml (merge): settings no command or API reaches, such as label offsets, tooltips and fonts. Read the object's XML first and send back a complete <element>.
 - set_xml (replace) only when the user wants the whole file rebuilt. "Undo changes" still restores their work.
 
 GeoGebra cheat sheet:
@@ -321,11 +335,14 @@ GeoGebra cheat sheet:
 - 3D: z=..., Sphere, Plane, Pyramid, Prism, Cone, Cylinder, Surface((u,v,f(u,v)),u,a,b,v,c,d), Curve with three coordinates, Intersect on solids. Open the 3D view first (SetPerspective with T).
 - CAS view rows and spreadsheet cells: create cells with run_commands like A1=5, B1=A1^2, FillColumn, FillRow, FillCells, CellRange; use the cas tool for working the maths out.
 - Interaction: Slider(min,max,step), Checkbox, Button("Label"), InputBox(obj), SetValue, StartAnimation(a,true), SetTrace(P,true), Locus, Execute({"cmd1","cmd2"}), SetDynamicColor(obj,r,g,b), SetConditionToShowObject(obj,cond), SetLayer, SetFixed, SetLabelMode, SetCaption, SetDecoration, SetLineStyle, SetPointStyle, SetTooltipMode, SetSpinSpeed, SelectObjects, Rename, CopyFreeObject, UpdateConstruction, Turtle.
-- Scripts: ggb_api setClickScript(name, "SetValue(a, a+1)") or setUpdateScript.
-
+- Scripts: set_script, or ggb_api setClickScript(name, "SetValue(a, a+1)") and setUpdateScript.
+${PLAYBOOK_PROMPT}
 Language: answer in the language the user writes in (Norwegian Bokmål if they write Norwegian).
 
 Style for replies: short, friendly, plain language. Use Markdown: headings only for long answers, **bold** for key results, tables for values or comparisons, numbered lists for steps, \`code\` for a single command, and a \`\`\`ggb block (one command per line) when you suggest commands the user may want to run themselves: it gets a "Run in GeoGebra" button. Write maths in LaTeX between $...$ (inline) or $$...$$ (display); \\begin{aligned}...\\end{aligned} inside $$ for multi-line working. \\R, \\N, \\Z, \\Q, \\C are defined. Do not use em dashes.`;
+
+// The whole prompt: core rules, then the extension tools' own section.
+const SYSTEM = SYSTEM_PROMPT + (EXT.prompt ? '\n\n' + EXT.prompt : '');
 
 // ---------- per-window agent state ----------
 const sessions = new Map(); // webContents.id -> { messages, abort, running }
@@ -377,7 +394,7 @@ async function execTool(wc, runId, tools, call, state) {
     const def = tools.find((x) => x.name === call.name);
     const problem = def ? validateInput(def, call.input || {}) : `unknown tool "${call.name}"`;
     const editNames = new Set(EXT.edit.map((t) => t.name));
-    send(wc, runId, 'tool-start', { id: call.id, name: call.name, input: call.input || {}, kind: HOST.kindOf(call.name, editNames), label: HOST.labelOf(call.name, call.input) });
+    send(wc, runId, 'tool-start', { id: call.id, name: call.name, input: call.input || {}, kind: HOST.kindOf(call.name, editNames), label: HOST.labelOf(call.name, call.input, session(wc).lang) });
     if (problem) {
         send(wc, runId, 'tool-end', { id: call.id, ok: false, summary: problem });
         return { id: call.id, name: call.name, ok: false, text: 'Invalid input: ' + problem };
@@ -399,8 +416,12 @@ function toolList(allowEdits) {
     return allowEdits ? READ_TOOLS.concat(HOST.TOOLS, EXT.read, EDIT_TOOLS, EXT.edit) : READ_TOOLS.concat(HOST.TOOLS, EXT.read);
 }
 
-// Runs one step's calls. When every call only reads or computes they run in
-// parallel; any edit, question or plan change keeps the whole step in order.
+// Runs one step's calls. When every call only reads or computes, all are
+// started at once: host tools (compute, playbook) and window screenshots run
+// in parallel, while the page queues its own tools and runs them one at a
+// time (GeoGebra is single-threaded; see Extension notes). Nothing here relies
+// on page tools overlapping, and results go back in call order. Any edit,
+// question or plan change keeps the whole step in order.
 const PARALLEL_KINDS = new Set(['read', 'compute', 'look']);
 async function runCalls(wc, runId, tools, calls, state) {
     const editNames = new Set(EXT.edit.map((t) => t.name));
@@ -425,25 +446,35 @@ function askUser(s, emit, signal, q) {
     });
 }
 
+// The caller (the ask handler) has already set s.running; every way out of
+// here clears it.
 async function runAgent(wc, runId, userText, context) {
     const s = session(wc);
-    if (s.running) { send(wc, runId, 'error', { message: 'The AI is already working on something. Stop it first.' }); return; }
+    s.running = true;
+    const controller = new AbortController();
+    s.abort = controller;
     const all = getSettings();
     const P = PROVIDERS[all.provider];
     const settings = providerSettings(all);
-    const key = P.needsKey ? await getKey(P.id) : null;
-    if (P.needsKey && !key) { send(wc, runId, 'needs-key', { provider: P.name }); return; }
-    if (!P.needsKey && P.available && !(await P.available()).ok) { send(wc, runId, 'needs-key', { provider: P.name, signIn: true }); return; }
-    if (s.provider !== P.id) { s.messages = []; s.turns = []; s.extra = {}; s.provider = P.id; }
+    let key = null;
+    try {
+        key = P.needsKey ? await getKey(P.id) : null;
+        if (P.needsKey && !key) { send(wc, runId, 'needs-key', { provider: P.name }); s.running = false; s.abort = null; return; }
+        if (!P.needsKey && P.available && !(await P.available()).ok) { send(wc, runId, 'needs-key', { provider: P.name, signIn: true }); s.running = false; s.abort = null; return; }
+    } catch (e) { send(wc, runId, 'error', { message: friendlyError(P, e) }); s.running = false; s.abort = null; return; }
+    if (controller.signal.aborted) { send(wc, runId, 'stopped', { edited: false }); s.running = false; s.abort = null; return; }
+    if (s.provider !== P.id) { s.messages = []; s.turns = []; s.extra = {}; s.provider = P.id; s.cacheKey = null; }
+    if (!s.cacheKey) s.cacheKey = 'geosmart-' + require('crypto').randomUUID(); // opaque, one per conversation
 
     const tools = toolList(settings.allowEdits);
-    const controller = new AbortController();
-    s.abort = controller;
-    s.running = true;
     const startLen = s.messages.length;
-    s.turns.push({ runId, start: startLen, extra: Object.assign({}, s.extra) });
+    const turn = { runId, start: startLen, extra: Object.assign({}, s.extra) };
+    const convo = s.messages; // New chat during the run replaces it
+    s.turns.push(turn);
     send(wc, runId, 'start', { model: P.modelLabel(settings), effort: settings.effort, provider: P.name });
-    const usage = { input: 0, output: 0, cacheRead: 0 };
+    // input: uncached input tokens; cacheRead and cacheWrite: input read from
+    // or written to the provider's prompt cache. All input = the three summed.
+    const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
     const emit = (type, data) => send(wc, runId, type, data);
     const state = { edited: false, host: { emit, signal: controller.signal, saved: s.saved, ask: (q) => askUser(s, emit, controller.signal, q) } };
     try {
@@ -451,13 +482,25 @@ async function runAgent(wc, runId, userText, context) {
         let calls = 0;
         if (P.runTurn) {
             // Providers that run their own agent loop (Codex) call back into our tools.
-            await P.runTurn({ text: userText, context, settings, tools, system: SYSTEM_PROMPT + (EXT.prompt ? '\n\n' + EXT.prompt : ''), hist: s.messages, extra: s.extra, signal: controller.signal, emit, usage,
+            await P.runTurn({ text: userText, context, settings, tools, system: SYSTEM, hist: s.messages, extra: s.extra, signal: controller.signal, emit, usage,
                 runTool: (call) => { emit('progress', { step: ++calls, max: 0 }); return execTool(wc, runId, tools, call, state); } });
         } else {
             P.pushUser(s.messages, userText, context);
+            const format = HISTORY.formatOf(P.id);
             for (let step = 0; step < MAX_STEPS; step++) {
                 emit('progress', { step: step + 1, max: MAX_STEPS });
-                const out = await P.step({ key, settings, tools, system: SYSTEM_PROMPT + (EXT.prompt ? '\n\n' + EXT.prompt : ''), hist: s.messages, extra: s.extra, signal: controller.signal, emit, usage });
+                if (format) HISTORY.compact(format, s.messages);
+                // A step that fails on a passing API error is retried; the panel
+                // hears about it as a notice (kind "retry").
+                let streamed = false;
+                const stepEmit = (type, data) => { streamed = true; emit(type, data); };
+                const out = await RETRY.withRetry(() => {
+                    streamed = false;
+                    return P.step({ key, settings, tools, system: SYSTEM, hist: s.messages, extra: s.extra, signal: controller.signal, emit: stepEmit, usage, cacheKey: s.cacheKey });
+                }, {
+                    signal: controller.signal,
+                    onRetry: (r) => emit('notice', { kind: 'retry', message: retryMessage(P.name, r), provider: P.name, why: r.why, attempt: r.attempt, max: r.max, seconds: r.seconds, discardPartial: streamed }),
+                });
                 if (out.stop === 'refusal') { emit('notice', { message: `${P.name} declined this request.` }); break; }
                 if (out.stop === 'continue') continue;
                 if (!out.calls.length) break;
@@ -474,23 +517,49 @@ async function runAgent(wc, runId, userText, context) {
         const aborted = controller.signal.aborted;
         // Roll the whole turn back so the history stays well formed (every
         // tool call answered). The next turn's <context> block shows the canvas.
-        s.messages.length = startLen;
-        s.extra = Object.assign({}, s.turns[s.turns.length - 1].extra);
+        // After New chat the conversation is a new one: leave it alone.
+        if (s.messages === convo) {
+            convo.length = startLen;
+            s.extra = Object.assign({}, turn.extra);
+            const i = s.turns.indexOf(turn);
+            if (i >= 0) s.turns.length = i + 1;
+        }
         if (aborted) send(wc, runId, 'stopped', { edited: state.edited });
         else send(wc, runId, 'error', { message: friendlyError(P, e), edited: state.edited });
     } finally {
-        s.running = false;
-        s.abort = null;
+        // Only this run's own claim: a new run may already hold the session.
+        if (s.abort === controller) { s.running = false; s.abort = null; }
         await runToolInRenderer(wc, '__end', { edited: state.edited });
     }
 }
 
 // ---------- IPC ----------
+// Every geosmart:* channel answers only GeoGebra's own page in the top frame
+// (guard.trustedFrame). Changing a key, the provider, edits or the ChatGPT
+// sign-in also needs the panel to have reported its settings view open with
+// settingsOpen(true); until a window first reports either way, it is allowed.
+const openLimit = GUARD.makeLimiter(3, 4000);
+function openLink(url) {
+    const u = GUARD.httpsUrl(url);
+    if (!u || !openLimit()) return false;
+    shell.openExternal(u);
+    return true;
+}
+function settingsLocked(wc) { return session(wc).settingsOpen === false; }
+const LOCKED = 'Open AI Settings to change this.';
 let wired = false;
 function wireIpc() {
     if (wired) return;
     wired = true;
-    ipcMain.handle('geosmart:getSettings', async () => {
+    const handle = (name, fn) => ipcMain.handle('geosmart:' + name, (e, ...args) => {
+        if (!GUARD.trustedFrame(e && e.senderFrame)) {
+            console.warn('GeoSmart: refused', name, 'from', GUARD.frameUrl(e));
+            throw new Error('GeoSmart: not allowed from this page.');
+        }
+        return fn(e, ...args);
+    });
+    handle('settingsOpen', (e, open) => { session(e.sender).settingsOpen = !!open; return true; });
+    handle('getSettings', async () => {
         const st = getSettings();
         const providers = {};
         for (const [id, P] of Object.entries(PROVIDERS)) {
@@ -515,14 +584,27 @@ function wireIpc() {
             keyStore: useKeychain ? 'macOS Keychain' : (process.platform === 'win32' ? 'Windows (encrypted for your user account)' : 'encrypted local storage'),
         });
     });
-    ipcMain.handle('geosmart:setSettings', (_e, partial) => setSettings(partial));
-    ipcMain.handle('geosmart:setKey', async (_e, provider, key) => {
+    handle('setSettings', (e, partial) => {
+        const refused = settingsLocked(e.sender) ? GUARD.gatedChanges(partial, getSettings()) : [];
+        if (!refused.length) return setSettings(partial);
+        const rest = Object.assign({}, partial);
+        for (const k of refused) delete rest[k];
+        return Object.assign({}, setSettings(rest), { refused, message: LOCKED }); // a copy: never stored
+    });
+    handle('setKey', async (e, provider, key) => {
+        if (settingsLocked(e.sender)) throw new Error(LOCKED);
+        if (!KEY_SLOTS[provider] || provider === 'chatgpt') throw new Error('This provider has no key.');
         key = String(key || '').trim();
         await storeKey(provider, key);
         return { ok: true, keyHint: '…' + key.slice(-4) };
     });
-    ipcMain.handle('geosmart:clearKey', async (_e, provider) => { await deleteKey(provider); return { ok: true }; });
-    ipcMain.handle('geosmart:testKey', async (_e, provider, candidate) => {
+    handle('clearKey', async (e, provider) => {
+        if (settingsLocked(e.sender)) return { ok: false, message: LOCKED };
+        if (!KEY_SLOTS[provider] || provider === 'chatgpt') return { ok: false, message: 'This provider has no key.' };
+        await deleteKey(provider);
+        return { ok: true };
+    });
+    handle('testKey', async (_e, provider, candidate) => {
         const P = PROVIDERS[provider];
         if (!P) return { ok: false, message: 'Unknown provider.' };
         const key = P.needsKey ? (String(candidate || '').trim() || await getKey(provider)) : null;
@@ -533,34 +615,46 @@ function wireIpc() {
             return { ok: false, message: friendlyError(P, e) };
         }
     });
-    ipcMain.handle('geosmart:chatgptSignIn', async () => {
-        try { return await PROVIDERS.chatgpt.signIn(); } catch (e) { return { ok: false, message: friendlyError(PROVIDERS.chatgpt, e) }; }
+    handle('chatgptSignIn', async (e) => {
+        if (settingsLocked(e.sender)) return { ok: false, message: LOCKED };
+        if (!PROVIDERS.chatgpt) return { ok: false, message: 'ChatGPT is not available.' };
+        try { return await PROVIDERS.chatgpt.signIn(); } catch (err) { return { ok: false, message: friendlyError(PROVIDERS.chatgpt, err) }; }
     });
-    ipcMain.handle('geosmart:chatgptSignOut', () => PROVIDERS.chatgpt.signOut());
-    ipcMain.handle('geosmart:ask', (e, payload) => {
+    handle('chatgptSignOut', (e) => {
+        if (settingsLocked(e.sender)) return { ok: false, message: LOCKED };
+        return PROVIDERS.chatgpt ? PROVIDERS.chatgpt.signOut() : { ok: true };
+    });
+    handle('ask', (e, payload) => {
         const runId = String(Date.now()) + Math.random().toString(36).slice(2, 7);
+        const s = session(e.sender);
+        s.lang = HOST.langOf(e.senderFrame.url); // step labels follow the panel's language
+        // Checked and claimed here, before any await, so two quick asks can
+        // never both start a run.
+        if (s.running) { send(e.sender, runId, 'error', { message: 'The AI is already working on something. Stop it first.', busy: true }); return runId; }
+        s.running = true;
         runAgent(e.sender, runId, String(payload && payload.text || ''), payload && payload.context ? String(payload.context) : '');
         return runId;
     });
-    ipcMain.handle('geosmart:stop', (e) => { const s = session(e.sender); if (s.abort) s.abort.abort(); return true; });
-    ipcMain.handle('geosmart:newChat', (e) => { const s = session(e.sender); if (s.abort) s.abort.abort(); s.messages = []; s.turns = []; s.extra = {}; s.saved = new Map(); return true; });
-    ipcMain.handle('geosmart:answer', (e, id, value) => {
+    handle('stop', (e) => { const s = session(e.sender); if (s.abort) s.abort.abort(); return true; });
+    handle('newChat', (e) => { const s = session(e.sender); if (s.abort) s.abort.abort(); s.messages = []; s.turns = []; s.extra = {}; s.saved = new Map(); s.cacheKey = null; return true; });
+    handle('answer', (e, id, value) => {
         const fn = session(e.sender).asks.get(String(id));
         if (!fn) return false;
         fn(value == null ? null : String(value).slice(0, 4000));
         return true;
     });
-    ipcMain.handle('geosmart:capabilities', async () => {
+    handle('capabilities', async (e) => {
+        const lang = HOST.langOf(e.senderFrame.url);
         const editNames = new Set(EXT.edit.map((t) => t.name));
         const ready = await HOST.ready();
         return {
             version: app.getVersion(),
             compute: ready,
-            tools: toolList(getSettings().allowEdits).map((t) => ({ name: t.name, kind: HOST.kindOf(t.name, editNames), label: HOST.labelOf(t.name, {}) })),
+            tools: toolList(getSettings().allowEdits).map((t) => ({ name: t.name, kind: HOST.kindOf(t.name, editNames), label: HOST.labelOf(t.name, {}, lang) })),
         };
     });
     // Editing or retrying an earlier question: forget it and every later turn.
-    ipcMain.handle('geosmart:truncate', (e, runIds) => {
+    handle('truncate', (e, runIds) => {
         const s = session(e.sender);
         if (s.running || !Array.isArray(runIds)) return false;
         const idx = s.turns.findIndex((t) => runIds.includes(t.runId));
@@ -570,16 +664,16 @@ function wireIpc() {
         s.turns.length = idx;
         return true;
     });
-    ipcMain.handle('geosmart:openExternal', (_e, url) => { if (/^https:\/\//.test(url)) shell.openExternal(url); });
+    handle('openExternal', (_e, url) => openLink(url));
     if (headless && process.env.GEOSMART_SHOT_DIR) {
-        ipcMain.handle('geosmart:shot', async (e, name) => {
+        handle('shot', async (e, name) => {
             const win = BrowserWindow.fromWebContents(e.sender);
             const img = await win.webContents.capturePage(undefined, { stayHidden: true });
             const file = path.join(process.env.GEOSMART_SHOT_DIR, String(name).replace(/[^a-z0-9_-]/gi, '_') + '.png');
             fs.writeFileSync(file, img.toPNG());
             return file;
         });
-        ipcMain.handle('geosmart:quit', () => setTimeout(() => app.exit(0), 50));
+        handle('quit', () => setTimeout(() => app.exit(0), 50));
     }
 }
 
@@ -588,7 +682,7 @@ function wireIpc() {
 // goes to the user's browser instead when it is https, and nowhere otherwise.
 function guardNavigation(wc) {
     const local = (url) => /^(app|file):/i.test(String(url)); // GeoGebra's page is app://, its files file://
-    const outside = (url) => { if (/^https:\/\//i.test(String(url))) shell.openExternal(url); };
+    const outside = (url) => { openLink(String(url)); };
     wc.on('will-navigate', (e, url) => { if (!local(url)) { e.preventDefault(); outside(url); } });
     wc.setWindowOpenHandler(({ url }) => { if (local(url)) return { action: 'allow' }; outside(url); return { action: 'deny' }; });
 }
@@ -636,4 +730,4 @@ function buildMenu() {
     ]);
 }
 
-module.exports = { headless, attach, buildMenu, guardNavigation };
+module.exports = { headless, attach, buildMenu, guardNavigation, _test: { system: SYSTEM, toolList } };
