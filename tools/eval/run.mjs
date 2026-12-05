@@ -3,6 +3,9 @@
 //   node tools/eval/run.mjs --port 9345 --selftest      build the canned constructions and test the page checks
 //   node tools/eval/run.mjs --list [--level 4-5]        show which tasks would run
 //   --price 4,20,0.2   USD per million tokens (input, output, cached input) to put a cost in the report
+//   --resume results/results-<time>.json   continue that run: tasks already scored are skipped (errors are retried)
+//   --provider anthropic|openai|gemini|chatgpt --model opus|sonnet|astra|sol|carbon|neon|hydrogen --effort low..max
+//                      set these in the app it drives before the run (settings only, never keys)
 // It never reads keys: the app answers with whatever provider the person set up in it (or the mock in test mode).
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -170,17 +173,36 @@ async function selftest() {
 await waitReady();
 await installRecorder();
 if (args.selftest) { const bad = await selftest(); close(); process.exit(bad ? 1 : 0); }
+if (args.provider || args.model || args.effort) {
+  const want = {};
+  if (args.provider) want.provider = String(args.provider);
+  if (args.effort) want.effort = String(args.effort);
+  if (args.model) want.model = String(args.model);
+  const got = await P(async (w) => {
+    const H = window.geosmartHost;
+    const pid = w.provider || (await H.getSettings()).provider;
+    await H.setSettings(Object.assign({}, w.provider ? { provider: w.provider } : {}, w.effort ? { effort: w.effort } : {}, w.model ? { models: { [pid]: w.model } } : {}));
+    const s = await H.getSettings();
+    return { provider: s.provider, model: s.models[s.provider], effort: s.effort };
+  }, want);
+  const off = Object.keys(want).filter((k) => want[k] !== got[k]);
+  if (off.length) { console.error(`the app did not take ${off.map((k) => `${k}=${want[k]}`).join(', ')} (now ${JSON.stringify(got)})`); close(); process.exit(2); }
+}
 const app = await appInfo();
 console.log(`app: GeoSmart ${app.version}, ${app.provider} ${app.model}, effort ${app.effort}`);
 if (!app.hasKey) console.log(`${app.provider} has no key or sign-in in this app. Set it up in GeoSmart Settings first; the runner never handles keys.`);
 if (!app.hasKey) { close(); process.exit(2); }
+if (!app.allowEdits && tasks.some((t) => t.check.type === 'object')) console.log('Edits are off in this app, so the construction tasks will fail. Turn on "Allow edits" in Settings.');
 
 mkdirSync(outDir, { recursive: true });
-const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-const jsonPath = join(outDir, `results-${stamp}.json`);
-const mdPath = join(outDir, `results-${stamp}.md`);
-const results = [];
-const meta = { started: new Date().toISOString(), port, app, repeat, timeoutSeconds: timeoutMs / 1000, price, filter: { ids: args.ids ?? null, area: args.area ?? null, level: `${lmin}-${lmax || lmin}` } };
+const prior = args.resume ? JSON.parse(readFileSync(args.resume, 'utf8')) : null;
+const stamp = prior ? String(args.resume).replace(/^.*results-|\.json$/g, '') : new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+const jsonPath = prior ? args.resume : join(outDir, `results-${stamp}.json`);
+const mdPath = jsonPath.replace(/\.json$/, '.md');
+const results = prior ? prior.results.filter((r) => r.end !== 'error') : [];
+const done = new Set(results.map((r) => `${r.round}:${r.id}`));
+if (prior) console.log(`resuming ${jsonPath}: ${results.length} results kept`);
+const meta = { started: prior?.started ?? new Date().toISOString(), port, app, repeat, timeoutSeconds: timeoutMs / 1000, price, filter: { ids: args.ids ?? null, area: args.area ?? null, level: `${lmin}-${lmax || lmin}` } };
 const save = () => writeFileSync(jsonPath, JSON.stringify({ ...meta, finished: new Date().toISOString(), results }, null, 1));
 function report() {
   const group = (key) => {
@@ -209,6 +231,7 @@ process.on('SIGINT', () => { if (stopping) process.exit(130); stopping = true; c
 for (let round = 1; round <= repeat && !stopping; round++) {
   for (const t of tasks) {
     if (stopping) break;
+    if (done.has(`${round}:${t.id}`)) continue;
     let res;
     try { res = await runOne(t); }
     catch (e) { res = { id: t.id, area: t.area, level: t.level, pass: false, end: 'error', error: String(e.message ?? e) }; }
