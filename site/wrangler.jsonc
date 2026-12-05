@@ -1,6 +1,7 @@
 {
   // GeoSmart site + setup script. Deploy: cd site && npx wrangler@4 deploy
   // geosmart.lou15.com stays attached and redirects to gs.lou15.com.
+  // scripts/release.json pins the release the setup scripts install (write it with ./release.sh pin).
   "name": "geosmart-site",
   "main": "worker.js",
   "compatibility_date": "2026-10-01",

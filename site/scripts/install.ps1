@@ -3,16 +3,20 @@
 #   Install:    irm https://gs.lou15.com | iex
 #   Uninstall:  irm https://gs.lou15.com/uninstall | iex
 #
-# Downloads the latest release from github.com/Louistuis/geosmart and runs its
-# patch.ps1. No admin rights needed for the usual per-user GeoGebra install.
-# Everything sits inside one script block so a partly downloaded script never runs.
+# Downloads one pinned release from github.com/Louistuis/geosmart, checks its
+# sha256, then runs its patch.ps1. No admin rights needed for the usual
+# per-user GeoGebra install. gs.lou15.com fills in the version and checksum
+# when it serves this script. Everything sits inside one script block so a
+# partly downloaded script never runs.
 
 & {
     $Mode = 'install'
+    $Version = '@GEOSMART_VERSION@'
+    $Sha256 = '@GEOSMART_SHA256_WINDOWS@'
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-    $Zip = 'https://github.com/Louistuis/geosmart/releases/latest/download/GeoSmart-Windows.zip'
+    $Zip = 'https://github.com/Louistuis/geosmart/releases/download/v' + $Version + '/GeoSmart-Windows.zip'
 
     function Step($t) { Write-Host '* ' -ForegroundColor Magenta -NoNewline; Write-Host $t }
     function Fail($t) { Write-Host ('x ' + $t) -ForegroundColor Red; throw 'GeoSmart setup stopped.' }
@@ -20,6 +24,10 @@
     Write-Host ''
     Write-Host 'GeoSmart' -NoNewline; Write-Host '  AI inside GeoGebra' -ForegroundColor DarkGray
     Write-Host ''
+
+    if ($Version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' -or $Sha256 -notmatch '^[0-9a-f]{64}$') {
+        Fail 'This copy of the setup script has no pinned release. Run:  irm https://gs.lou15.com | iex'
+    }
 
     if (Get-Process -Name 'GeoGebra' -ErrorAction SilentlyContinue) {
         Step 'GeoGebra is open and has to close first. If it has unsaved work it will ask you to save.'
@@ -32,12 +40,18 @@
     $Tmp = Join-Path ([IO.Path]::GetTempPath()) ('geosmart-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $Tmp | Out-Null
     try {
-        Step 'Downloading GeoSmart'
-        try { Invoke-WebRequest -Uri $Zip -OutFile (Join-Path $Tmp 'geosmart.zip') -UseBasicParsing }
+        Step ('Downloading GeoSmart ' + $Version)
+        $File = Join-Path $Tmp 'geosmart.zip'
+        try { Invoke-WebRequest -Uri $Zip -OutFile $File -UseBasicParsing }
         catch { Fail 'Download failed. Check your connection and try again.' }
-        Expand-Archive -LiteralPath (Join-Path $Tmp 'geosmart.zip') -DestinationPath $Tmp -Force
+        $Got = (Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($Got -ne $Sha256) { Fail ('The download is not the GeoSmart ' + $Version + ' release (sha256 ' + $Got + '). Nothing was changed. Try again later.') }
+        Expand-Archive -LiteralPath $File -DestinationPath $Tmp -Force
         $Dir = Join-Path $Tmp 'GeoSmart'
-        Step ('Version ' + (Get-Content -LiteralPath (Join-Path $Dir 'VERSION') -Raw).Trim())
+        $Inside = ''
+        try { $Inside = (Get-Content -LiteralPath (Join-Path $Dir 'VERSION') -Raw).Trim() } catch { }
+        if ($Inside -ne $Version) { Fail ('The download is not the GeoSmart ' + $Version + ' release. Nothing was changed.') }
+        Step ('Version ' + $Version)
         $PatchArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Dir 'patch.ps1'))
         if ($Mode -eq 'uninstall') { $PatchArgs += '-Restore' }
         & powershell.exe @PatchArgs
