@@ -84,4 +84,28 @@ out['hp-ln3-30'] = fixedStr(lnFixed([3n, 1n]), P, 30);
 { const a2 = 25n, b2 = 9n; const c = isqrt(a2 - b2); out['conic-ecc'] = S(R(c, isqrt(a2))); }
 // int-xex: integral_0^2 x e^x dx = e^2+1 ; numeric with 30 digits from fixed point e
 { const e = eFixed(); const e2 = (e * e) / ONE; out['int-xex-30'] = fixedStr(e2 + ONE, P, 28); }
+
+// ----- batch 2 -----
+// calc-deriv-expr: key 2x ln x + x checked against a central difference of x^2 ln x
+{ const f = (x) => x * x * Math.log(x), k = (x) => 2 * x * Math.log(x) + x; let err = 0; for (const x of [0.4, 1.3, 2.7, 5.1]) { const h = 1e-5; err = Math.max(err, Math.abs((f(x + h) - f(x - h)) / (2 * h) - k(x))); } out['calc-deriv-expr'] = err < 1e-6 ? '2*x*ln(x)+x' : 'MISMATCH ' + err; }
+// int-quartic: integral_0^1 x^3/(1+x^4) dx vs ln(2)/4 by composite Simpson
+{ const f = (x) => x ** 3 / (1 + x ** 4); const n = 2000, h = 1 / n; let s = f(0) + f(1); for (let i = 1; i < n; i++) s += (i % 2 ? 4 : 2) * f(i * h); const v = (s * h) / 3; out['int-quartic'] = Math.abs(v - Math.log(2) / 4) < 1e-12 ? 'ln(2)/4' : 'MISMATCH ' + v; }
+// ode-ivp: y'=y+x, y(0)=1, RK4 to x=1, compare with 2e-2
+{ let x = 0, y = 1; const h = 1e-3, F = (x, y) => y + x; for (let i = 0; i < 1000; i++) { const k1 = F(x, y), k2 = F(x + h / 2, y + h * k1 / 2), k3 = F(x + h / 2, y + h * k2 / 2), k4 = F(x + h, y + h * k3); y += h * (k1 + 2 * k2 + 2 * k3 + k4) / 6; x += h; } out['ode-ivp'] = Math.abs(y - (2 * Math.E - 2)) < 1e-10 ? '2*e-2' : 'MISMATCH ' + y; }
+// series-n2-3n: sum n^2/3^n, exact partial sum to 400 terms must be within 1e-150 of 3/2
+{ let s = R(0n); for (let n = 1n; n <= 400n; n++) s = add(s, R(n * n, 3n ** n)); const gap = sub(R(3n, 2n), s); out['series-n2-3n'] = gap[0] > 0n && gap[0] * 10n ** 150n < gap[1] ? '3/2' : 'MISMATCH'; }
+// nt-tower: 3^(3^100) mod 10^10 by square-and-multiply
+out['nt-tower'] = modpow(3n, 3n ** 100n, 10n ** 10n).toString();
+// nt-totient-sum: sum phi(n), n<=1000, by sieve
+{ const N = 1000; const phi = Array.from({ length: N + 1 }, (_, i) => i); for (let p = 2; p <= N; p++) if (phi[p] === p) for (let m = p; m <= N; m += p) phi[m] -= phi[m] / p; out['nt-totient-sum'] = String(phi.slice(1).reduce((a, b) => a + b, 0)); }
+// prob-flush: 4*C(13,5)/C(52,5)
+out['prob-flush'] = S(R(4n * binom(13n, 5n), binom(52n, 5n)));
+// la-inverse3: Gauss-Jordan on [M | I]
+{ const M = [[1, 2, 0], [0, 1, 3], [2, 0, 1]]; const A = M.map((r, i) => [...r, ...[0, 1, 2].map((j) => (i === j ? 1 : 0))].map((v) => R(BigInt(v))));
+  for (let c = 0; c < 3; c++) { let p = c; while (A[p][c][0] === 0n) p++; [A[p], A[c]] = [A[c], A[p]]; const piv = A[c][c]; A[c] = A[c].map((v) => div(v, piv)); for (let r = 0; r < 3; r++) if (r !== c) { const f = A[r][c]; A[r] = A[r].map((v, k) => sub(v, mul(f, A[c][k]))); } }
+  out['la-inverse3'] = A.flatMap((r) => r.slice(3).map(S)); }
+// geo-incentre: (0,0),(6,0),(0,8): weighted by opposite side lengths a=10 (opp O), b=8 (opp (6,0)), c=6 (opp (0,8))
+{ const P = [[0n, 0n], [6n, 0n], [0n, 8n]], w = [10n, 8n, 6n]; const W = w.reduce((a, b) => a + b); out['geo-incentre'] = [0, 1].map((k) => S(R(P.reduce((s, p, i) => s + w[i] * p[k], 0n), W))); }
+// 3d-skew: (1,0,0)+t(1,1,0) and (0,1,3)+s(0,1,1): |(P2-P1).(d1 x d2)|^2/|d1 x d2|^2
+{ const d1 = [1n, 1n, 0n], d2 = [0n, 1n, 1n], w = [-1n, 1n, 3n]; const n = [d1[1] * d2[2] - d1[2] * d2[1], d1[2] * d2[0] - d1[0] * d2[2], d1[0] * d2[1] - d1[1] * d2[0]]; const dot = n.reduce((s, v, i) => s + v * w[i], 0n); const d2sq = R(dot * dot, n.reduce((s, v) => s + v * v, 0n)); out['3d-skew'] = S(d2sq) === '1/3' ? 'sqrt(3)/3' : 'MISMATCH ' + S(d2sq); }
 console.log(JSON.stringify(out, null, 1));

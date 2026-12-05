@@ -96,4 +96,44 @@ e2 = 1 - F(9, 25); out['conic-ecc'] = S(F(int(e2.numerator**0.5), int(e2.denomin
 s = D(0)
 for k in range(120): s += D(2)**(k+2) / (D(factorial(k)) * (k+2))
 out['int-xex-30'] = trunc(s, 28)
+
+# ----- batch 2 -----
+# calc-deriv-expr: compare key with a Decimal central difference at the same style of points
+import math
+def f(x): return x * x * x.ln()
+def kk(x): return 2 * x * x.ln() + x
+err = max(abs((f(x + D('1e-20')) - f(x - D('1e-20'))) / D('2e-20') - kk(x)) for x in (D('0.7'), D('1.9'), D('3.3')))
+out['calc-deriv-expr'] = '2*x*ln(x)+x' if err < D('1e-15') else 'MISMATCH'
+# int-quartic: substitution u = 1+x^4 gives (1/4) ln u from 1 to 2; check that by Decimal Simpson of the original integrand
+g = lambda x: x**3 / (1 + x**4)
+n = 1000; h = D(1) / n
+simp = (g(D(0)) + g(D(1)) + sum((4 if i % 2 else 2) * g(i * h) for i in range(1, n))) * h / 3
+out['int-quartic'] = 'ln(2)/4' if abs(simp - D(2).ln() / 4) < D('1e-12') else 'MISMATCH'
+# ode-ivp: exact Taylor coefficients (k+1) a_{k+1} = a_k + [k == 1], a_0 = 1, summed at x = 1
+a = [F(1)]
+for k in range(40): a.append((a[k] + (1 if k == 1 else 0)) / (k + 1))
+yy = sum(a); out['ode-ivp'] = '2*e-2' if abs(D(yy.numerator) / D(yy.denominator) - (2 * D(1).exp() - 2)) < D('1e-40') else 'MISMATCH'
+# series-n2-3n: closed form sum n^2 x^n = x(1+x)/(1-x)^3 at x = 1/3
+x = F(1, 3); out['series-n2-3n'] = S(x * (1 + x) / (1 - x)**3)
+out['nt-tower'] = str(pow(3, 3**100, 10**10))
+out['nt-totient-sum'] = str(sum(sum(1 for k in range(1, m + 1) if math.gcd(k, m) == 1) for m in range(1, 1001)))
+# prob-flush: sequential drawing, second..fifth card same suit as the first
+out['prob-flush'] = S(F(12, 51) * F(11, 50) * F(10, 49) * F(9, 48))
+# la-inverse3: adjugate / determinant
+Mm = [[1, 2, 0], [0, 1, 3], [2, 0, 1]]
+def minor(m, i, j): return [[m[r][c] for c in range(3) if c != j] for r in range(3) if r != i]
+def det2(m): return m[0][0]*m[1][1] - m[0][1]*m[1][0]
+dM = det3(Mm)
+out['la-inverse3'] = [S(F((-1)**(i + j) * det2(minor(Mm, j, i)), dM)) for i in range(3) for j in range(3)]
+# geo-incentre: right angle at the origin, so the incentre is (r, r) with r = area / semiperimeter
+r = F(6 * 8, 2) / F(6 + 8 + 10, 2); out['geo-incentre'] = [S(r), S(r)]
+# 3d-skew: minimise |P1 + t d1 - P2 - s d2|^2 with the 2x2 normal equations
+d1, d2, w = (1, 1, 0), (0, 1, 1), (1, -1, -3)  # w = P1 - P2
+dot = lambda u, v: sum(p * q for p, q in zip(u, v))
+a11, a12, a22 = dot(d1, d1), -dot(d1, d2), dot(d2, d2)
+b1, b2 = -dot(w, d1), dot(w, d2)
+det_ = a11 * a22 - a12 * a12
+t = F(b1 * a22 - a12 * b2, det_); s_ = F(a11 * b2 - a12 * b1, det_)
+v = [w[i] + t * d1[i] - s_ * d2[i] for i in range(3)]
+out['3d-skew'] = 'sqrt(3)/3' if sum(c * c for c in v) == F(1, 3) else 'MISMATCH ' + str(sum(c * c for c in v))
 print(json.dumps(out, indent=1))
