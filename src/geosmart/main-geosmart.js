@@ -621,8 +621,10 @@ function wireIpc() {
     handle('chatgptSignIn', async (e) => {
         if (settingsLocked(e.sender)) return { ok: false, message: LOCKED };
         if (!PROVIDERS.chatgpt) return { ok: false, message: 'ChatGPT is not available.' };
-        try { return await PROVIDERS.chatgpt.signIn(); } catch (err) { return { ok: false, message: friendlyError(PROVIDERS.chatgpt, err) }; }
+        try { return await PROVIDERS.chatgpt.signIn(HOST.langOf(e.senderFrame.url)); } catch (err) { return { ok: false, cancelled: err && err.code === 'cancelled', message: err && err.userFacing ? err.message : friendlyError(PROVIDERS.chatgpt, err) }; }
     });
+    // Stops a sign-in that waits for the browser. Harmless, so not behind the settings gate.
+    handle('chatgptCancel', () => (PROVIDERS.chatgpt ? PROVIDERS.chatgpt.cancelSignIn() : false));
     handle('chatgptSignOut', (e) => {
         if (settingsLocked(e.sender)) return { ok: false, message: LOCKED };
         return PROVIDERS.chatgpt ? PROVIDERS.chatgpt.signOut() : { ok: true };

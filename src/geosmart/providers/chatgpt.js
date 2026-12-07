@@ -67,65 +67,137 @@ async function getToken() {
     return access.token;
 }
 
-// Opens the browser, waits for the loopback redirect, stores the session.
-async function signIn() {
-    if (pendingLogin) return pendingLogin;
-    pendingLogin = (async () => {
-        const prev = await load();
-        const verifier = b64url(crypto.randomBytes(32));
-        const challenge = b64url(crypto.createHash('sha256').update(verifier).digest());
-        const state = b64url(crypto.randomBytes(16));
-        const nonce = b64url(crypto.randomBytes(16));
-        let resolveCb, rejectCb;
-        const got = new Promise((res, rej) => { resolveCb = res; rejectCb = rej; });
-        const page = (title, line) => `<!doctype html><meta charset="utf-8"><title>${title}</title><body style="font:15px -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;display:grid;place-items:center;height:90vh;color:#1c1c1f"><div style="text-align:center"><h1 style="font-size:22px;font-weight:600">${title}</h1><p style="color:#55575f">${line}</p></div>`;
-        const server = http.createServer((req, res) => {
-            const u = new URL(req.url, 'http://127.0.0.1');
-            if (u.pathname !== '/auth/callback') { res.writeHead(404); return res.end(); }
-            const q = Object.fromEntries(u.searchParams);
-            if (q.state !== state) { res.writeHead(400, { 'content-type': 'text/html' }); return res.end(page('Sign-in failed', 'This link does not match the sign-in GeoSmart started. Try again from GeoGebra.')); }
-            if (q.error) { res.writeHead(200, { 'content-type': 'text/html' }); res.end(page('Sign-in cancelled', 'You can close this tab.')); return rejectCb(new Error(q.error === 'access_denied' ? 'Sign-in was cancelled.' : (q.error_description || q.error))); }
-            res.writeHead(200, { 'content-type': 'text/html' });
-            res.end(page('Signed in to GeoSmart', 'You can close this tab and go back to GeoGebra.'));
-            resolveCb(q);
-        });
-        const port = await new Promise((resolve) => {
-            server.once('error', () => server.listen(0, '127.0.0.1', () => resolve(server.address().port)));
-            server.listen(1455, '127.0.0.1', () => resolve(server.address().port));
-        });
-        const redirect = `http://127.0.0.1:${port}/auth/callback`;
-        const reauth = prev && prev.client_id;
-        const params = {
-            client_id: reauth ? prev.client_id : 'dynamic_agent_client',
-            ext_agent_host_id: io.hostId(),
-            response_type: 'code',
-            redirect_uri: redirect,
-            scope: SCOPE,
-            resource: RESOURCE,
-            state, nonce,
-            code_challenge_method: 'S256',
-            code_challenge: challenge,
-        };
-        if (!reauth) params.agent_name_hint = 'GeoSmart';
-        if (reauth && prev.id_token) params.id_token_hint = prev.id_token;
-        if (reauth && prev.email) params.login_hint = prev.email;
-        const timer = setTimeout(() => rejectCb(new Error('Sign-in timed out. Try again.')), 5 * 60 * 1000);
-        try {
-            await io.openExternal(`${AUTH()}/api/accounts/authorize?${new URLSearchParams(params).toString()}`);
-            const q = await got;
-            const client_id = q.client_id || (reauth ? prev.client_id : null);
-            if (!client_id) throw new Error('OpenAI did not return a client id.');
-            const tok = await tokenRequest({ grant_type: 'authorization_code', client_id, code: q.code, code_verifier: verifier, redirect_uri: redirect, resource: RESOURCE });
-            const idc = tok.id_token ? jwtClaims(tok.id_token) : {};
-            if (idc.nonce && idc.nonce !== nonce) throw new Error('Sign-in check failed (nonce). Try again.');
-            await save(remember(tok, client_id, null));
-            return { ok: true, email: session.email };
-        } finally {
-            clearTimeout(timer);
-            server.close();
+// Messages for the sign-in, in the panel's language.
+const MSG = {
+    en: {
+        timeout: 'Sign-in timed out. If ChatGPT said a permission is unavailable, your ChatGPT plan cannot be used in other apps (Free plans cannot). Use an API key instead, or try again.',
+        cancelled: 'Sign-in cancelled.',
+        denied: 'ChatGPT did not give GeoSmart access. If ChatGPT said a permission is unavailable, your ChatGPT plan cannot be used in other apps (Free plans cannot). Use an API key instead.',
+        noPlan: 'You signed in, but ChatGPT did not allow GeoSmart to use your plan. Free ChatGPT plans cannot be used in other apps. Use an API key instead.',
+        refused: 'ChatGPT refused the sign-in. Your ChatGPT plan may not allow use in other apps (Free plans cannot). Use an API key instead, or try again.',
+        noClient: 'OpenAI did not return a client id. Try again.',
+        nonce: 'Sign-in check failed (nonce). Try again.',
+        wrongClient: 'ChatGPT answered for a different GeoSmart registration. Try again.',
+    },
+    nb: {
+        timeout: 'Innloggingen tok for lang tid. Sa ChatGPT at en tillatelse er utilgjengelig, kan ikke ChatGPT-abonnementet ditt brukes i andre apper (gratisplanen kan ikke det). Bruk en API-nøkkel i stedet, eller prøv igjen.',
+        cancelled: 'Innloggingen ble avbrutt.',
+        denied: 'ChatGPT ga ikke GeoSmart tilgang. Sa ChatGPT at en tillatelse er utilgjengelig, kan ikke ChatGPT-abonnementet ditt brukes i andre apper (gratisplanen kan ikke det). Bruk en API-nøkkel i stedet.',
+        noPlan: 'Du ble logget inn, men ChatGPT lot ikke GeoSmart bruke abonnementet ditt. Gratisplanen i ChatGPT kan ikke brukes i andre apper. Bruk en API-nøkkel i stedet.',
+        refused: 'ChatGPT avviste innloggingen. Abonnementet ditt kan kanskje ikke brukes i andre apper (gratisplanen kan ikke det). Bruk en API-nøkkel i stedet, eller prøv igjen.',
+        noClient: 'OpenAI sendte ingen klient-ID. Prøv igjen.',
+        nonce: 'Innloggingskontrollen feilet (nonce). Prøv igjen.',
+        wrongClient: 'ChatGPT svarte for en annen GeoSmart-registrering. Prøv igjen.',
+    },
+};
+const TIMEOUT_MS = () => Number(process.env.GEOSMART_HEADLESS && process.env.GEOSMART_SIGNIN_TIMEOUT_MS) || 5 * 60 * 1000;
+const PLAN_SCOPE = 'chatgpt.tokens.use.direct';
+const userError = (text, code) => Object.assign(new Error(text), { code, userFacing: true });
+let cancelAttempt = null; // rejects the attempt that is waiting for the browser
+
+// One authorization: open the browser, wait for the loopback redirect, exchange the code.
+// prev: the saved registration ({ client_id, id_token, email }) or null for a new one.
+async function attempt(prev, M) {
+    const verifier = b64url(crypto.randomBytes(32));
+    const challenge = b64url(crypto.createHash('sha256').update(verifier).digest());
+    const state = b64url(crypto.randomBytes(16));
+    const nonce = b64url(crypto.randomBytes(16));
+    let resolveCb, rejectCb;
+    const got = new Promise((res, rej) => { resolveCb = res; rejectCb = rej; });
+    got.catch(() => {}); // it can settle while the browser is still being opened; awaited below
+    const page = (title, line) => `<!doctype html><meta charset="utf-8"><title>${title}</title><body style="font:15px -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;display:grid;place-items:center;height:90vh;color:#1c1c1f"><div style="text-align:center"><h1 style="font-size:22px;font-weight:600">${title}</h1><p style="color:#55575f">${line}</p></div>`;
+    const server = http.createServer((req, res) => {
+        const u = new URL(req.url, 'http://127.0.0.1');
+        if (u.pathname !== '/auth/callback') { res.writeHead(404); return res.end(); }
+        const q = Object.fromEntries(u.searchParams);
+        if (q.state !== state) { res.writeHead(400, { 'content-type': 'text/html' }); return res.end(page('Sign-in failed', 'This link does not match the sign-in GeoSmart started. Try again from GeoGebra.')); }
+        res.writeHead(200, { 'content-type': 'text/html', connection: 'close' });
+        if (q.error) {
+            res.end(page('Not signed in', 'You can close this tab. GeoGebra shows what to do next.'));
+            return rejectCb(userError(q.error === 'access_denied' ? M.denied : (q.error_description || q.error), q.error));
         }
+        res.end(page('Signed in to GeoSmart', 'You can close this tab and go back to GeoGebra.'));
+        resolveCb(q);
+    });
+    const port = await new Promise((resolve) => {
+        server.once('error', () => server.listen(0, '127.0.0.1', () => resolve(server.address().port)));
+        server.listen(1455, '127.0.0.1', () => resolve(server.address().port));
+    });
+    const redirect = `http://127.0.0.1:${port}/auth/callback`;
+    const reauth = !!(prev && prev.client_id);
+    const params = {
+        client_id: reauth ? prev.client_id : 'dynamic_agent_client',
+        ext_agent_host_id: io.hostId(),
+        response_type: 'code',
+        redirect_uri: redirect,
+        scope: SCOPE,
+        resource: RESOURCE,
+        state, nonce,
+        code_challenge_method: 'S256',
+        code_challenge: challenge,
+    };
+    if (!reauth) params.agent_name_hint = 'GeoSmart';
+    if (reauth && prev.id_token) params.id_token_hint = prev.id_token;
+    if (reauth && prev.email) params.login_hint = prev.email;
+    const timer = setTimeout(() => rejectCb(userError(M.timeout, 'timeout')), TIMEOUT_MS());
+    cancelAttempt = () => rejectCb(userError(M.cancelled, 'cancelled'));
+    try {
+        await io.openExternal(`${AUTH()}/api/accounts/authorize?${new URLSearchParams(params).toString()}`);
+        const q = await got;
+        // A new registration names its issued client id; a reauthorization keeps the saved one.
+        if (reauth && q.client_id && q.client_id !== prev.client_id) throw userError(M.wrongClient, 'wrong_client');
+        const client_id = reauth ? prev.client_id : q.client_id;
+        if (!client_id) throw userError(M.noClient, 'no_client');
+        let tok;
+        try {
+            tok = await tokenRequest({ grant_type: 'authorization_code', client_id, code: q.code, code_verifier: verifier, redirect_uri: redirect, resource: RESOURCE });
+        } catch (e) {
+            if (e.code === 'invalid_grant') return { retryWith: client_id };
+            throw e;
+        }
+        const idc = tok.id_token ? jwtClaims(tok.id_token) : {};
+        if (idc.nonce && idc.nonce !== nonce) throw userError(M.nonce, 'nonce');
+        return { tok, client_id };
+    } finally {
+        cancelAttempt = null;
+        clearTimeout(timer);
+        server.close();
+        server.closeAllConnections && server.closeAllConnections();
+    }
+}
+
+// Signs in, stores the session. lang: 'en' | 'nb' for the messages.
+async function signIn(lang) {
+    if (pendingLogin) return pendingLogin;
+    const M = MSG[lang === 'nb' ? 'nb' : 'en'];
+    pendingLogin = (async () => {
+        let prev = await load();
+        let out = await attempt(prev, M);
+        if (out.retryWith) {
+            // OpenAI: on invalid_grant, discard the code and authorize again with the
+            // issued client id. Keep the registration so later sign-ins reuse it.
+            prev = Object.assign({}, prev && prev.client_id === out.retryWith ? prev : {}, { client_id: out.retryWith, refresh_token: null });
+            await save(prev);
+            out = await attempt(prev, M);
+            if (out.retryWith) throw userError(M.refused, 'invalid_grant');
+        }
+        const { tok, client_id } = out;
+        const granted = String(tok.scope || '').split(/\s+/);
+        if (tok.scope && !granted.includes(PLAN_SCOPE)) {
+            // Signed in, but without permission to use the plan: keep only the registration.
+            const idc = tok.id_token ? jwtClaims(tok.id_token) : {};
+            await save({ client_id, refresh_token: null, sub: idc.sub, email: idc.email || '', id_token: tok.id_token });
+            access = null;
+            throw userError(M.noPlan, 'no_plan_scope');
+        }
+        await save(remember(tok, client_id, null));
+        return { ok: true, email: session.email };
     })().finally(() => { pendingLogin = null; });
     return pendingLogin;
+}
+function cancelSignIn() {
+    if (cancelAttempt) { cancelAttempt(); return true; }
+    return false;
 }
 
 async function signOut() {
@@ -148,6 +220,7 @@ P.note = 'Uses your ChatGPT plan, so replies count toward its limits.';
 P.manageUrl = 'https://chatgpt.com/settings/usage';
 P.configure = (o) => { io = o; };
 P.signIn = signIn;
+P.cancelSignIn = cancelSignIn;
 P.signOut = signOut;
 P.available = async () => {
     const s = await load();

@@ -4,7 +4,15 @@ All notable changes to GeoSmart. Newest first. Versions 1.0.0 to 2.0.2 are recon
 
 GeoSmart is unofficial and not affiliated with GeoGebra.
 
-## 3.1.0 (2026-12-07)
+## 3.1.1 (2026-12-07)
+
+### Fixed
+
+- **Continue with ChatGPT no longer waits 5 minutes for nothing.** When ChatGPT will not let GeoSmart use a plan (Free plans cannot be used in other apps), its page never sends you back, so the sign-in used to end in "timed out". Settings now show a Cancel button while you sign in, a hint after 45 seconds, and a clear message that suggests an API key instead.
+- A refused sign-in (access denied) now says why, in English or Norwegian.
+- If OpenAI refuses the first code exchange (invalid_grant), GeoSmart signs in once more with the newly issued client id, as OpenAI's docs require, and keeps that registration for later sign-ins.
+- A sign-in that comes back without permission to use the plan is no longer treated as signed in.
+
 
 ### Added
 

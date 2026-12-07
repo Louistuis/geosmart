@@ -110,7 +110,7 @@
             newChat: 'New chat', settingsT: 'Settings', close: 'Close', help: 'What can it do?', resize: 'Resize the panel', quickT: 'Ask or run a command',
             send: 'Send', stop: 'Stop', jump: 'Jump to latest',
             attach: 'Add image', attachT: 'Add an image. You can also paste or drop one.', removeImg: 'Remove image', dropHere: 'Drop images here',
-            imgMax: (n) => `Up to ${n} images per message.`, imgBad: 'GeoSmart could not read that image.', imgOnly: 'Images can not be sent as an answer.', imgAlt: (i) => `Image ${i}`,
+            imgMax: (n) => `Up to ${n} images per message.`, imgBad: 'GeoSmart could not read that image.', imgOnly: 'Images cannot be sent as an answer.', imgAlt: (i) => `Image ${i}`,
             editsOn: 'Can edit', editsOff: 'Read only',
             editsOnTitle: 'The AI may change your construction. Click to make it read only.',
             editsOffTitle: 'The AI can only read and explain. Click to allow changes.',
@@ -172,7 +172,8 @@
             keySaved: (store, hint) => `Key saved in ${store} (${hint}).`, keyNone: (p) => `No key yet. GeoSmart uses your own ${p} API key.`,
             keyTesting: 'Testing saved key…', keyChecking: 'Checking key…', savedDot: 'Saved.', save: 'Save', test: 'Test',
             keyGet: 'Get a key at ', keyStored: (store, p) => `. It is stored in ${store} and only sent to ${p}.`, removeKey: 'Remove saved key',
-            cgBtn: 'Continue with ChatGPT', cgWaiting: 'Waiting for your browser…', cgFinish: 'Finish signing in in your browser, then come back here.', cgFailed: 'Sign-in failed.',
+            cgBtn: 'Continue with ChatGPT', cgWaiting: 'Waiting for your browser…', cgFinish: 'Finish signing in in your browser, then come back here.', cgFailed: 'Sign-in failed.', cgCancel: 'Cancel',
+            cgStuck: 'Still waiting. If ChatGPT says a permission is unavailable, your ChatGPT plan cannot be used in other apps (Free plans cannot). Press Cancel and use an API key instead.',
             signOut: 'Sign out', manage: 'Manage usage', cgHelp: 'Sign-in happens on openai.com. GeoSmart never sees your password.', checking: 'Checking…', readyDot: 'Ready.', notAvail: 'Not available.',
             sModel: 'Model', sModelHelp: 'The version of the AI. If you are unsure, keep the first one.',
             sEffort: 'Effort', sEffortHelp: 'How long it thinks before it answers.',
@@ -273,7 +274,8 @@
             keySaved: (store, hint) => `Nøkkelen er lagret i ${store} (${hint}).`, keyNone: (p) => `Ingen nøkkel ennå. GeoSmart bruker din egen API-nøkkel for ${p}.`,
             keyTesting: 'Tester lagret nøkkel…', keyChecking: 'Sjekker nøkkelen…', savedDot: 'Lagret.', save: 'Lagre', test: 'Test',
             keyGet: 'Få en nøkkel på ', keyStored: (store, p) => `. Den lagres i ${store} og sendes bare til ${p}.`, removeKey: 'Fjern lagret nøkkel',
-            cgBtn: 'Fortsett med ChatGPT', cgWaiting: 'Venter på nettleseren…', cgFinish: 'Fullfør innloggingen i nettleseren, og kom så tilbake hit.', cgFailed: 'Innloggingen feilet.',
+            cgBtn: 'Fortsett med ChatGPT', cgWaiting: 'Venter på nettleseren…', cgFinish: 'Fullfør innloggingen i nettleseren, og kom så tilbake hit.', cgFailed: 'Innloggingen feilet.', cgCancel: 'Avbryt',
+            cgStuck: 'Venter fortsatt. Sier ChatGPT at en tillatelse er utilgjengelig, kan ikke ChatGPT-abonnementet ditt brukes i andre apper (gratisplanen kan ikke det). Trykk Avbryt og bruk en API-nøkkel i stedet.',
             signOut: 'Logg ut', manage: 'Se forbruk', cgHelp: 'Innloggingen skjer på openai.com. GeoSmart ser aldri passordet ditt.', checking: 'Sjekker…', readyDot: 'Klar.', notAvail: 'Ikke tilgjengelig.',
             sModel: 'Modell', sModelHelp: 'Versjonen av KI-en. Er du usikker, behold den første.',
             sEffort: 'Innsats', sEffortHelp: 'Hvor lenge den tenker før den svarer.',
@@ -2372,19 +2374,27 @@
         } else if (prov.signIn) {
             // Sign in with ChatGPT: the user's plan, no key.
             const st = h('div', { class: 'gs-key-status' + (prov.available.ok ? ' ok' : '') }, prov.available.message);
+            // While the browser is open: a Cancel button, and after a while a hint for
+            // the plan that ChatGPT will not share (the page then never comes back).
+            const cancelBtn = h('button', { class: 'gs-btn gs-cg-cancel', type: 'button', hidden: true, onclick: () => { if (typeof host.chatgptCancel === 'function') host.chatgptCancel(); } }, T.cgCancel);
             const signInBtn = h('button', { class: 'gs-btn gs-chatgpt-btn', html: ICON.chatgpt + `<span>${esc(T.cgBtn)}</span>`, onclick: async () => {
                 signInBtn.disabled = true; signInBtn.classList.add('waiting'); signInBtn.querySelector('span').textContent = T.cgWaiting;
+                cancelBtn.hidden = false;
                 st.className = 'gs-key-status'; st.textContent = T.cgFinish;
+                const stuck = setTimeout(() => { if (signInBtn.isConnected && signInBtn.disabled) st.textContent = T.cgStuck; }, 45000);
                 const r = await host.chatgptSignIn();
-                if (r && r.ok) openSettings();
-                else { st.className = 'gs-key-status bad'; st.textContent = (r && r.message) || T.cgFailed; signInBtn.disabled = false; signInBtn.classList.remove('waiting'); signInBtn.querySelector('span').textContent = T.cgBtn; }
+                clearTimeout(stuck);
+                if (r && r.ok) return openSettings();
+                cancelBtn.hidden = true;
+                st.className = 'gs-key-status' + (r && r.cancelled ? '' : ' bad'); st.textContent = (r && r.message) || T.cgFailed;
+                signInBtn.disabled = false; signInBtn.classList.remove('waiting'); signInBtn.querySelector('span').textContent = T.cgBtn;
             } });
             access = h('section', {},
                 head(T.sConnect(pname)),
                 st,
                 prov.available.ok
                     ? h('div', { class: 'gs-key-row' }, testBtn(st), h('button', { class: 'gs-btn', onclick: async () => { await host.chatgptSignOut(); openSettings(); } }, T.signOut))
-                    : signInBtn,
+                    : h('div', { class: 'gs-key-row' }, signInBtn, cancelBtn),
                 h('div', { class: 'gs-help' }, prov.note ? prov.note + ' ' : '', prov.manageUrl ? ext(prov.manageUrl, T.manage) : null, prov.manageUrl ? '. ' : '', T.cgHelp));
         } else {
             const st = h('div', { class: 'gs-key-status' + (prov.available.ok ? ' ok' : ' bad') }, prov.available.message || (prov.available.ok ? T.readyDot : T.notAvail));

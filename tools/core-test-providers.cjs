@@ -97,7 +97,47 @@ const mock = spawn(process.execPath, [path.join(ROOT, 'tools/mock-api.mjs'), POR
         const P = (x) => `[${pid}] ${x}`;
         await handlers['geosmart:setSettings'](e, { provider: pid, allowEdits: true });
         if (pid === 'chatgpt') {
-            const r = await handlers['geosmart:chatgptSignIn'](e);
+            const mode = (m) => fetch(base + '/__oauth?mode=' + m);
+            const NB = { sender: wc, senderFrame: { url: 'app://html/classic.html?&lang=nb_NO', parent: null } };
+            let r;
+            // ChatGPT refuses the plan: access_denied comes back.
+            await mode('deny');
+            r = await handlers['geosmart:chatgptSignIn'](e);
+            ok(P('sign-in: refused plan explains Free plans'), r.ok === false && /Free plans cannot/.test(r.message) && !r.cancelled, r);
+            r = await handlers['geosmart:chatgptSignIn'](NB);
+            ok(P('sign-in: refused plan in Norwegian'), r.ok === false && /gratisplanen/.test(r.message), r);
+            // The page never redirects (the blocked consent page): Cancel ends it at once.
+            await mode('hang');
+            let t0 = Date.now();
+            const pending = handlers['geosmart:chatgptSignIn'](e);
+            await sleep(300);
+            const c = await handlers['geosmart:chatgptCancel'](e);
+            r = await pending;
+            ok(P('sign-in: Cancel ends a waiting sign-in'), c === true && r.ok === false && r.cancelled === true && /cancelled/i.test(r.message) && Date.now() - t0 < 2000, { c, r, ms: Date.now() - t0 });
+            ok(P('sign-in: Cancel with nothing waiting is a no-op'), (await handlers['geosmart:chatgptCancel'](e)) === false);
+            process.env.GEOSMART_SIGNIN_TIMEOUT_MS = '400';
+            r = await handlers['geosmart:chatgptSignIn'](e);
+            delete process.env.GEOSMART_SIGNIN_TIMEOUT_MS;
+            ok(P('sign-in: timeout explains the likely cause'), r.ok === false && /timed out/.test(r.message) && /Free plans/.test(r.message), r);
+            // invalid_grant on the first exchange: authorize again with the issued client id.
+            await mode('grant-once');
+            fs.writeFileSync(LOG, '');
+            r = await handlers['geosmart:chatgptSignIn'](e);
+            const auths = logLines().filter((x) => x.authorize).map((x) => x.authorize.client_id);
+            ok(P('sign-in: invalid_grant retries once with the issued client id'), r.ok === true && JSON.stringify(auths) === '["dynamic_agent_client","oaiapp_test"]', { r, auths });
+            await handlers['geosmart:chatgptSignOut'](e);
+            await mode('grant-never');
+            fs.writeFileSync(LOG, '');
+            r = await handlers['geosmart:chatgptSignIn'](e);
+            const auths2 = logLines().filter((x) => x.authorize).length;
+            ok(P('sign-in: invalid_grant twice stops with a clear message'), r.ok === false && /refused the sign-in/.test(r.message) && auths2 === 2, { r, auths2 });
+            // Tokens without the plan scope: not signed in for inference.
+            await mode('noscope');
+            r = await handlers['geosmart:chatgptSignIn'](e);
+            const av = (await handlers['geosmart:getSettings'](e)).providers.chatgpt.available;
+            ok(P('sign-in: missing plan scope is refused and not stored as signed in'), r.ok === false && /did not allow GeoSmart to use your plan/.test(r.message) && av.ok === false, { r, av });
+            await mode('');
+            r = await handlers['geosmart:chatgptSignIn'](e);
             ok(P('mock sign-in'), r && r.ok, r);
         }
 

@@ -52,7 +52,7 @@ const hang = http.createServer(() => { /* never respond */ });
 
     // ---- every channel refuses a foreign sender
     const channels = Object.keys(handlers).filter((c) => c.startsWith('geosmart:'));
-    ok('channels registered (shot and quit too)', channels.length === 17 && channels.includes('geosmart:quit'), channels);
+    ok('channels registered (shot and quit too)', channels.length === 18 && channels.includes('geosmart:quit') && channels.includes('geosmart:chatgptCancel'), channels);
     const wc = (id) => ({ id, isDestroyed: () => false, once() {}, events: [], send(ch, ev) { if (ch === 'geosmart:event') this.events.push(ev); }, executeJavaScript: async () => ({ ok: true, result: 'ok', summary: 'ok' }) });
     const w1 = wc(1);
     const bad = [{ sender: w1, senderFrame: F('https://evil.example/') }, { sender: w1, senderFrame: null }, { sender: w1 }, { sender: w1, senderFrame: F('app://html/classic.html', {}) }, { sender: w1, senderFrame: F('file:///tmp/x.html') }];

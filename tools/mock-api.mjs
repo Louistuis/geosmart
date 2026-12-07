@@ -260,6 +260,18 @@ http.createServer((req, res) => {
         CUR = null;
         // ---------- OpenAI Responses + Sign in with ChatGPT mock ----------
         const bearer = (req.headers.authorization || '').replace(/^Bearer /, '');
+        // Sign-in test modes: deny (ChatGPT refuses the plan), hang (the page never
+        // redirects), grant-once (invalid_grant on the first exchange), noscope
+        // (tokens without the plan scope). Set with GET /__oauth?mode=...
+        if (req.url.startsWith('/__oauth')) { OAUTH.mode = new URL(req.url, 'http://x').searchParams.get('mode') || ''; OAUTH.exchanges = 0; res.writeHead(200); return res.end('ok'); }
+        if (req.url.startsWith('/api/accounts/authorize') && OAUTH.mode === 'hang') { fs.appendFileSync(LOG, JSON.stringify({ authorize: 'hang' }) + '\n'); res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<p>A required permission is unavailable.</p>'); }
+        if (req.url.startsWith('/api/accounts/authorize') && OAUTH.mode === 'deny') {
+            const q = new URL(req.url, 'http://x').searchParams;
+            const back = new URL(q.get('redirect_uri'));
+            back.searchParams.set('error', 'access_denied'); back.searchParams.set('state', q.get('state'));
+            fs.appendFileSync(LOG, JSON.stringify({ authorize: 'deny', client_id: q.get('client_id') }) + '\n');
+            res.writeHead(302, { location: back.toString() }); return res.end();
+        }
         if (req.url.startsWith('/api/accounts/authorize')) {
             const q = new URL(req.url, 'http://x').searchParams;
             OAUTH.challenge = q.get('code_challenge'); OAUTH.nonce = q.get('nonce');
@@ -280,6 +292,10 @@ http.createServer((req, res) => {
             if (f.grant_type === 'authorization_code') {
                 const ch = (await import('crypto')).createHash('sha256').update(f.code_verifier).digest('base64url');
                 if (f.client_id !== 'oaiapp_test' || ch !== OAUTH.challenge || f.code !== 'code-1') { res.writeHead(400, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: 'invalid_grant' })); }
+                OAUTH.exchanges = (OAUTH.exchanges || 0) + 1;
+                if (OAUTH.mode === 'grant-once' && OAUTH.exchanges === 1) { res.writeHead(400, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: 'invalid_grant' })); }
+                if (OAUTH.mode === 'grant-never') { res.writeHead(400, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: 'invalid_grant' })); }
+                if (OAUTH.mode === 'noscope') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ access_token: 'at-x', refresh_token: 'rt-x', scope: 'openid profile email offline_access', id_token: jwt({ sub: 'user-1', email: 'student@example.com', nonce: OAUTH.nonce }), token_type: 'Bearer', expires_in: 3600 })); }
                 return issue(1);
             }
             if (f.grant_type === 'refresh_token') return issue(+(f.refresh_token || 'rt-0').split('-')[1] + 1);

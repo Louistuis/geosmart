@@ -15,6 +15,7 @@ if (typeof location === 'object' && location.protocol === 'app:') {
         newChat: () => gsIpc.invoke('geosmart:newChat'),
         chatgptSignIn: () => gsIpc.invoke('geosmart:chatgptSignIn'),
         chatgptSignOut: () => gsIpc.invoke('geosmart:chatgptSignOut'),
+        chatgptCancel: () => gsIpc.invoke('geosmart:chatgptCancel'),
         truncate: (runIds) => gsIpc.invoke('geosmart:truncate', runIds),
         openExternal: (url) => gsIpc.invoke('geosmart:openExternal', url),
         answer: (id, value) => gsIpc.invoke('geosmart:answer', id, value),

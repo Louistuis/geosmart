@@ -655,3 +655,6 @@ section > .gs-key-status + .gs-key-row { margin-top: 10px; }
 :is(.gs-result-body, .gs-result-foot, .gs-verify, .gs-card, .gs-steps) { overflow-wrap: anywhere; min-width: 0; }
 .gs-thread { overflow-x: hidden; }
 .gs-thread :is(.gs-text, .gs-result-body) :is(a, code) { overflow-wrap: anywhere; word-break: break-word; }
+.gs-key-row:has(.gs-chatgpt-btn) { align-items: flex-end; flex-wrap: wrap; }
+.gs-btn.gs-cg-cancel { min-height: 42px; border-radius: 999px; padding: 0 18px; }
+.gs-btn.gs-cg-cancel[hidden] { display: none; }
