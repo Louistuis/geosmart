@@ -58,9 +58,10 @@ module.exports = {
     efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
     modelLabel: (st) => (MODELS[st.model] || MODELS.opus).label,
 
-    pushUser(hist, text, context) {
+    pushUser(hist, text, context, images) {
         const content = [];
         if (context) content.push({ type: 'text', text: `<context>\n${context}\n</context>` });
+        for (const im of images || []) content.push({ type: 'image', source: { type: 'base64', media_type: im.mime, data: im.data } });
         content.push({ type: 'text', text });
         hist.push({ role: 'user', content });
     },

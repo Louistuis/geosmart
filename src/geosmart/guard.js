@@ -50,4 +50,25 @@ function gatedChanges(partial, current) {
     return GATED_SETTINGS.filter((k) => k in partial && partial[k] !== current[k]);
 }
 
-module.exports = { trustedFrame, frameUrl, httpsUrl, makeLimiter, gatedChanges, GATED_SETTINGS };
+// Images the user pasted or uploaded into the chat. The panel already scales
+// them down; this only lets through what every provider accepts: at most
+// MAX_IMAGES PNG, JPEG, WebP or GIF images, each a clean base64 string under
+// 5 MB once decoded (the strictest provider limit). Anything else is dropped.
+const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+const MAX_IMAGES = 6;
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+function userImages(raw) {
+    if (!Array.isArray(raw)) return [];
+    const out = [];
+    for (const im of raw.slice(0, MAX_IMAGES)) {
+        if (!im || typeof im !== 'object') continue;
+        const mime = String(im.mime || '').toLowerCase();
+        const data = typeof im.data === 'string' ? im.data : '';
+        if (!IMAGE_TYPES.includes(mime) || !data || data.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) continue;
+        if (data.length / 4 * 3 > MAX_IMAGE_BYTES) continue;
+        out.push({ mime, data });
+    }
+    return out;
+}
+
+module.exports = { trustedFrame, frameUrl, httpsUrl, makeLimiter, gatedChanges, GATED_SETTINGS, userImages, IMAGE_TYPES, MAX_IMAGES, MAX_IMAGE_BYTES };

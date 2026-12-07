@@ -450,7 +450,8 @@ function askUser(s, emit, signal, q) {
 
 // The caller (the ask handler) has already set s.running; every way out of
 // here clears it.
-async function runAgent(wc, runId, userText, context) {
+async function runAgent(wc, runId, userText, context, images) {
+    images = images || [];
     const s = session(wc);
     s.running = true;
     const controller = new AbortController();
@@ -484,10 +485,10 @@ async function runAgent(wc, runId, userText, context) {
         let calls = 0;
         if (P.runTurn) {
             // Providers that run their own agent loop (Codex) call back into our tools.
-            await P.runTurn({ text: userText, context, settings, tools, system: SYSTEM, hist: s.messages, extra: s.extra, signal: controller.signal, emit, usage,
+            await P.runTurn({ text: userText, context, images, settings, tools, system: SYSTEM, hist: s.messages, extra: s.extra, signal: controller.signal, emit, usage,
                 runTool: (call) => { emit('progress', { step: ++calls, max: 0 }); return execTool(wc, runId, tools, call, state); } });
         } else {
-            P.pushUser(s.messages, userText, context);
+            P.pushUser(s.messages, userText, context, images);
             const format = HISTORY.formatOf(P.id);
             for (let step = 0; step < MAX_STEPS; step++) {
                 emit('progress', { step: step + 1, max: MAX_STEPS });
@@ -633,8 +634,12 @@ function wireIpc() {
         // Checked and claimed here, before any await, so two quick asks can
         // never both start a run.
         if (s.running) { send(e.sender, runId, 'error', { message: 'The AI is already working on something. Stop it first.', busy: true }); return runId; }
+        const images = GUARD.userImages(payload && payload.images);
+        let text = String(payload && payload.text || '');
+        if (!text.trim() && !images.length) { send(e.sender, runId, 'error', { message: 'Nothing to send.' }); return runId; }
+        if (!text.trim()) text = images.length > 1 ? 'Look at the attached images.' : 'Look at the attached image.';
         s.running = true;
-        runAgent(e.sender, runId, String(payload && payload.text || ''), payload && payload.context ? String(payload.context) : '');
+        runAgent(e.sender, runId, text, payload && payload.context ? String(payload.context) : '', images);
         return runId;
     });
     handle('stop', (e) => { const s = session(e.sender); if (s.abort) s.abort.abort(); return true; });

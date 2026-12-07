@@ -300,7 +300,7 @@ http.createServer((req, res) => {
             const rs = j.input.filter((i) => i.type === 'reasoning');
             if (rs.some((r) => !r.encrypted_content)) problems.push('reasoning without encrypted_content');
             const outs = j.input.filter((i) => i.type === 'function_call_output');
-            fs.appendFileSync(LOG, JSON.stringify({ openai: j.model, plan, effort: j.reasoning, n: j.input.length, problems, outs: outs.map((o) => typeof o.output === 'string' ? 'text' : o.output.map((c) => c.type).join('+')) }) + '\n');
+            fs.appendFileSync(LOG, JSON.stringify({ openai: j.model, plan, effort: j.reasoning, n: j.input.length, problems, userParts: j.input.filter((i) => i.role === 'user' && Array.isArray(i.content)).map((i) => i.content.map((c) => c.type).join('+')), outs: outs.map((o) => typeof o.output === 'string' ? 'text' : o.output.map((c) => c.type).join('+')) }) + '\n');
             if (!/^geosmart-[0-9a-f-]{36}$/.test(j.prompt_cache_key || '')) problems.push('prompt_cache_key missing');
             const front = JSON.stringify([j.input[0], j.tools, j.reasoning, j.include]);
             const fk = 'openai-front:' + j.prompt_cache_key;

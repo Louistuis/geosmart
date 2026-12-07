@@ -21,9 +21,10 @@ function make({ id, name, plan, getToken }) {
         efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
         modelLabel: (st) => model(st).label,
 
-        pushUser(hist, text, context) {
+        pushUser(hist, text, context, images) {
             const content = [];
             if (context) content.push({ type: 'input_text', text: `<context>\n${context}\n</context>` });
+            for (const im of images || []) content.push({ type: 'input_image', image_url: `data:${im.mime};base64,${im.data}`, detail: 'auto' });
             content.push({ type: 'input_text', text });
             hist.push({ role: 'user', content });
         },

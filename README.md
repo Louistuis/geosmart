@@ -77,6 +77,7 @@ GeoGebra looks and works as before. GeoSmart adds a few entry points:
 - **Right-click** an object, or empty space, in GeoGebra's own menus: *Explain f with AI*, *Analyse f with AI*, *Draw here with AI…*, *Ask AI…*. The items are in Norwegian when GeoGebra runs in Norwegian.
 - **Quick ask:** ⌘K / Ctrl+K. Type a request from anywhere. Option/Alt-right-click goes straight to quick ask.
 - **Side panel:** ⌘J / Ctrl+J. The whole conversation, next to your drawing.
+- **Images:** paste one into the ask box, drop it on the panel, or pick it with the picture button. Up to 6 per message, for example a photo of a task or a screenshot of a graph.
 - **Settings:** ⌘, / Ctrl+,. Pick a provider, model and effort.
 - **Stop:** ⌘. / Ctrl+. ends a run. **New chat:** Shift+⌘K / Shift+Ctrl+K.
 - On macOS there is also an **AI** menu in the menu bar.
@@ -125,6 +126,7 @@ Claude and Gemini subscriptions can't be used: Anthropic and Google don't allow 
   - a short context: GeoGebra's interface language, what you right-clicked, the visible window bounds and a summary of the construction
   - the results of the tools the AI calls: object lists and details, CAS and `compute` results, GeoGebra XML when it reads it, and what you select or change on the canvas when it follows along
   - pictures, when the AI looks: the graphics view, the 3D view or the whole GeoGebra window
+  - images you paste, drop or upload into the chat, scaled down first
 - **What stays local:** the `compute` tool runs on your computer with no file or network access. Only its result goes into the conversation.
 - **Sign in with ChatGPT** opens OpenAI's page in your browser and returns to a local port on your computer. OpenAI asks for an install id, so GeoSmart sends a random one that says nothing about you.
 - The conversation lives in memory while the window is open. Optional reasoning summaries can be turned off in settings.

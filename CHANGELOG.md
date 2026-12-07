@@ -4,6 +4,18 @@ All notable changes to GeoSmart. Newest first. Versions 1.0.0 to 2.0.2 are recon
 
 GeoSmart is unofficial and not affiliated with GeoGebra.
 
+## 3.1.0 (2026-12-07)
+
+### Added
+
+- **Images in the chat.** Paste an image into the ask box, drop it on the panel, or pick it with the new picture button. Up to 6 per message, with or without text. Works with Claude, ChatGPT, OpenAI and Gemini.
+- Large images are scaled down before they are sent, so they stay sharp enough to read without costing much.
+- Sent images show in your message. Try again and Edit send them again.
+
+### Security
+
+- The main process only accepts PNG, JPEG, WebP and GIF images under 5 MB each. Anything else is dropped.
+
 ## 3.0.0 (2026-12-05)
 
 A major update. The AI now plans, computes, checks itself and follows what you do on the canvas.

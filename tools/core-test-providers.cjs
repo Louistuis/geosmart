@@ -79,10 +79,10 @@ const ok = (n, c, d) => { if (c) pass++; else { fail++; console.log('FAIL', n, d
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const by = (t) => events.filter((x) => x.type === t);
 const finalText = () => events.filter((x) => x.type === 'text').map((x) => x.text).join('');
-async function ask(text, ms) {
+async function ask(text, ms, images) {
     events = [];
     await handlers['geosmart:newChat'](e);
-    await handlers['geosmart:ask'](e, { text, context: null });
+    await handlers['geosmart:ask'](e, { text, context: null, images });
     const t0 = Date.now();
     while (!events.some((x) => ['done', 'error', 'stopped'].includes(x.type)) && Date.now() - t0 < (ms || 20000)) await sleep(25);
     return events.find((x) => ['done', 'error', 'stopped'].includes(x.type)) || { type: 'timeout' };
@@ -125,6 +125,18 @@ const mock = spawn(process.execPath, [path.join(ROOT, 'tools/mock-api.mjs'), POR
         const order = pe.map((x) => x.id.replace(/^.*_/, ''));
         ok(P('parallel: page reads did not wait for the slow compute'), order.indexOf('p1') === order.length - 1, order);
         ok(P('parallel: model got results in call order'), Object.entries(want).every(([k, v]) => new RegExp(k + '=' + v.replace(/[()^+]/g, '\\$&')).test(finalText())) && /p1=slow done \| \S*p2=/.test(finalText()), finalText());
+
+        // A pasted image, with and without words.
+        fs.writeFileSync(LOG, '');
+        end = await ask('GS3 playbook', 20000, [{ mime: 'image/png', data: PNG }, { mime: 'image/svg+xml', data: PNG }]);
+        ok(P('image: run with an attached image is done'), end.type === 'done', events.filter((x) => !['text', 'thinking'].includes(x.type)));
+        const sent = fs.readFileSync(LOG, 'utf8');
+        const marker = { anthropic: '"type":"image"', openai: 'input_image+input_text', chatgpt: 'input_image+input_text', gemini: 'user:inlineData,text' }[pid];
+        ok(P('image: the provider request carried one image (the SVG dropped)'), sent.includes(marker) && !sent.includes('input_image+input_image') && !sent.includes('inlineData,inlineData') && !/svg/.test(sent), sent.slice(0, 600));
+        end = await ask('', 20000, [{ mime: 'image/png', data: PNG }]);
+        ok(P('image only: still runs'), end.type === 'done' || end.type === 'error' && !/Nothing to send/.test(end.message), end);
+        end = await ask('   ', 5000, []);
+        ok(P('empty: refused'), end.type === 'error' && /Nothing to send/.test(end.message), end);
 
         // Playbooks.
         end = await ask('GS3 playbook');

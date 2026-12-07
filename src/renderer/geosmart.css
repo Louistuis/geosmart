@@ -429,6 +429,31 @@ kbd.gs-kbd + kbd.gs-kbd { margin-left: 2px; }
 .gs-input-row:focus-within { border-color: var(--gs-accent); box-shadow: 0 0 0 3px var(--gs-accent-soft); }
 .gs-input { flex: 1; min-width: 0; border: none; outline: none; resize: none; background: transparent; font: 14px/1.45 var(--gs-font); color: var(--gs-ink); padding: 4px 0; max-height: 160px; overflow-y: hidden; }
 .gs-input::placeholder { color: var(--gs-ink-3); }
+.gs-input-row:has(.gs-attach) { padding-left: 4px; }
+.gs-attach {
+    width: 30px; height: 30px; border-radius: 50%; border: none; padding: 6px; flex: none; cursor: pointer; background: transparent; color: var(--gs-ink-3);
+    transition: background-color var(--gs-fast) var(--gs-ease), color var(--gs-fast) var(--gs-ease);
+}
+.gs-attach:hover { background: var(--gs-hover); color: var(--gs-ink); }
+.gs-attach:focus-visible { outline: 2px solid var(--gs-accent); outline-offset: 1px; }
+.gs-attach svg { width: 18px; height: 18px; display: block; }
+.gs-tray { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 7px; }
+.gs-tray[hidden] { display: none; }
+.gs-thumb { position: relative; width: 56px; height: 56px; border-radius: 10px; overflow: hidden; border: 1px solid var(--gs-line); background: var(--gs-surface-2); flex: none; }
+.gs-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.gs-thumb-x {
+    position: absolute; top: 3px; right: 3px; width: 18px; height: 18px; padding: 4px; border: none; border-radius: 50%; cursor: pointer;
+    background: rgba(20, 20, 26, 0.72); color: #fff; opacity: 0.9;
+}
+.gs-thumb-x:hover, .gs-thumb-x:focus-visible { opacity: 1; background: rgba(20, 20, 26, 0.9); }
+.gs-thumb-x svg { width: 10px; height: 10px; display: block; }
+.gs-user-imgs { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: flex-end; gap: 6px; max-width: 88%; margin-bottom: 4px; }
+.gs-user-imgs img { max-width: 128px; max-height: 128px; width: auto; height: auto; border-radius: 12px; border: 1px solid var(--gs-line); display: block; object-fit: contain; background: var(--gs-surface-2); }
+.gs-panel.dropping::after {
+    content: attr(data-drop); position: absolute; inset: 8px; z-index: 5; display: flex; align-items: center; justify-content: center;
+    border: 2px dashed var(--gs-accent); border-radius: 14px; background: color-mix(in srgb, var(--gs-surface) 88%, transparent);
+    color: var(--gs-accent-ink); font-size: 14px; font-weight: 600; pointer-events: none;
+}
 .gs-send {
     width: 30px; height: 30px; border-radius: 50%; border: none; padding: 6px; flex: none; cursor: pointer; color: var(--gs-on-accent); background: var(--gs-accent);
     transition: background-color var(--gs-fast) var(--gs-ease), transform var(--gs-fast) var(--gs-ease), opacity var(--gs-fast) var(--gs-ease);

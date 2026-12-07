@@ -10,7 +10,7 @@ if (typeof location === 'object' && location.protocol === 'app:') {
         setKey: (provider, key) => gsIpc.invoke('geosmart:setKey', provider, key),
         clearKey: (provider) => gsIpc.invoke('geosmart:clearKey', provider),
         testKey: (provider, key) => gsIpc.invoke('geosmart:testKey', provider, key),
-        ask: (text, context) => gsIpc.invoke('geosmart:ask', { text, context }),
+        ask: (text, context, images) => gsIpc.invoke('geosmart:ask', { text, context, images }),
         stop: () => gsIpc.invoke('geosmart:stop'),
         newChat: () => gsIpc.invoke('geosmart:newChat'),
         chatgptSignIn: () => gsIpc.invoke('geosmart:chatgptSignIn'),

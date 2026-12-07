@@ -36,9 +36,10 @@ module.exports = {
     effortMap: { low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'xhigh' },
     modelLabel: (st) => model(st).label,
 
-    pushUser(hist, text, context) {
+    pushUser(hist, text, context, images) {
         const parts = [];
         if (context) parts.push({ text: `<context>\n${context}\n</context>` });
+        for (const im of images || []) parts.push({ inlineData: { mimeType: im.mime, data: im.data } });
         parts.push({ text });
         hist.push({ role: 'user', parts });
     },

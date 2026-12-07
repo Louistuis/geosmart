@@ -37,6 +37,7 @@
         close: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
         gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
         plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+        image: S('<rect x="3.5" y="4.5" width="17" height="15" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M20.5 15.5l-4.6-4.6a1.5 1.5 0 0 0-2.1 0L5.5 19.2"/>'),
         undo: S('<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>', '', 2),
         check: '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.2 4.2L19 7" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
         warn: '<svg viewBox="0 0 24 24"><path d="M12 8v5m0 3.5v.1" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="12" r="9.2" stroke="currentColor" stroke-width="1.8" fill="none"/></svg>',
@@ -108,6 +109,8 @@
             setupTitle: 'Connect an AI to start', setupSub: 'Sign in with your ChatGPT plan, or add an API key for Claude, OpenAI or Gemini.', setupSubKeys: 'Add your own API key. It stays on this computer.', setupBtn: 'Set up',
             newChat: 'New chat', settingsT: 'Settings', close: 'Close', help: 'What can it do?', resize: 'Resize the panel', quickT: 'Ask or run a command',
             send: 'Send', stop: 'Stop', jump: 'Jump to latest',
+            attach: 'Add image', attachT: 'Add an image. You can also paste or drop one.', removeImg: 'Remove image', dropHere: 'Drop images here',
+            imgMax: (n) => `Up to ${n} images per message.`, imgBad: 'GeoSmart could not read that image.', imgOnly: 'Images can not be sent as an answer.', imgAlt: (i) => `Image ${i}`,
             editsOn: 'Can edit', editsOff: 'Read only',
             editsOnTitle: 'The AI may change your construction. Click to make it read only.',
             editsOffTitle: 'The AI can only read and explain. Click to allow changes.',
@@ -212,6 +215,8 @@
             setupTitle: 'Koble til en KI for å starte', setupSub: 'Logg inn med ChatGPT-abonnementet ditt, eller legg til en API-nøkkel for Claude, OpenAI eller Gemini.', setupSubKeys: 'Legg til din egen API-nøkkel. Den blir på denne maskinen.', setupBtn: 'Sett opp',
             newChat: 'Ny samtale', settingsT: 'Innstillinger', close: 'Lukk', help: 'Hva kan den gjøre?', resize: 'Endre bredden på panelet', quickT: 'Spør eller kjør en kommando',
             send: 'Send', stop: 'Stopp', jump: 'Gå til siste',
+            attach: 'Legg til bilde', attachT: 'Legg til et bilde. Du kan også lime inn eller slippe et bilde her.', removeImg: 'Fjern bildet', dropHere: 'Slipp bilder her',
+            imgMax: (n) => `Opptil ${n} bilder per melding.`, imgBad: 'GeoSmart klarte ikke å lese bildet.', imgOnly: 'Bilder kan ikke sendes som svar.', imgAlt: (i) => `Bilde ${i}`,
             editsOn: 'Kan endre', editsOff: 'Bare lese',
             editsOnTitle: 'KI-en kan endre konstruksjonen din. Klikk for bare lesing.',
             editsOffTitle: 'KI-en kan bare lese og forklare. Klikk for å tillate endringer.',
@@ -294,6 +299,8 @@
     let panelOpen = false;
     let currentRun = null; // the reply being written, see beginTurn()
     let pendingContext = null; // { label, target } shown as a chip above the composer
+    const pendingImages = []; // images waiting in the composer tray: { mime, data, url, w, h }
+    let imagesBusy = 0; // images still being read
     const turns = []; // one per question: { text, target, userEl, bot, runId, raw }
     const PANEL_MIN = 320, PANEL_MAX = 640, PANEL_DEFAULT = 400, GGB_MIN = 480;
     let panelW = PANEL_DEFAULT;
@@ -888,6 +895,18 @@
             if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
         });
         ui.sendBtn = h('button', { class: 'gs-send idle', html: ICON.send, onclick: () => (sendMode() === 'stop' ? stopRun() : submit()) });
+        // Images: the picture button, paste into the box, or drop on the panel.
+        ui.fileInput = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif,image/bmp,image/heic,image/heif', multiple: true, hidden: true, tabindex: '-1', 'aria-hidden': 'true' });
+        ui.fileInput.addEventListener('change', () => { addImages([...ui.fileInput.files]); ui.fileInput.value = ''; });
+        ui.attachBtn = h('button', { class: 'gs-attach', type: 'button', title: T.attachT, 'aria-label': T.attach, html: ICON.image, onclick: () => ui.fileInput.click() });
+        ui.tray = h('div', { class: 'gs-tray', hidden: true });
+        ui.input.addEventListener('paste', (e) => {
+            const files = [...((e.clipboardData && e.clipboardData.items) || [])].filter((it) => it.kind === 'file' && /^image\//.test(it.type)).map((it) => it.getAsFile()).filter(Boolean);
+            if (!files.length) return;
+            // A copied image often comes with its file name or HTML as text; keep only the image.
+            e.preventDefault();
+            addImages(files);
+        });
 
         // Drag the left edge to make the panel narrower or wider.
         ui.resizer = h('div', { class: 'gs-resizer', role: 'separator', 'aria-orientation': 'vertical', 'aria-label': T.resize, title: T.resize, tabindex: '0' });
@@ -927,13 +946,14 @@
                     iconBtn(ICON.gear, `${T.settingsT} (${MOD},)`, T.settingsT, () => openSettings()),
                     iconBtn(ICON.close, `${T.close} (${MOD}J)`, T.close, () => togglePanel(false)))),
             h('div', { class: 'gs-body' }, ui.thread, ui.caps, ui.jump),
-            h('footer', { class: 'gs-composer' }, ui.ctxChip, h('div', { class: 'gs-input-row' }, ui.input, ui.sendBtn),
+            h('footer', { class: 'gs-composer' }, ui.ctxChip, ui.tray, h('div', { class: 'gs-input-row' }, ui.attachBtn, ui.input, ui.sendBtn), ui.fileInput,
                 h('div', { class: 'gs-composer-bar' }, ui.modelChip, ui.editsChip,
                     h('button', { class: 'gs-kbd-btn', title: T.quickT, 'aria-label': T.quickT, onclick: () => openQuick() }, h('kbd', { class: 'gs-kbd' }, `${MOD}K`)))),
             // Last in the tab order: the panel's own controls come first.
             ui.resizer);
         ui.panel.inert = true;
         keepKeys(ui.panel);
+        wireDrop(ui.panel);
         setPanelW(panelW);
 
         // command palette (Cmd/Ctrl+K): ask, pick a suggestion or run a command
@@ -983,7 +1003,7 @@
     function syncSend() {
         if (!ui.sendBtn) return;
         const mode = sendMode();
-        ui.sendBtn.classList.toggle('idle', !currentRun && !ui.input.value.trim());
+        ui.sendBtn.classList.toggle('idle', !currentRun && !ui.input.value.trim() && !pendingImages.length);
         ui.sendBtn.classList.toggle('stop', mode === 'stop');
         if (ui.sendBtn._mode !== mode) {
             ui.sendBtn._mode = mode;
@@ -1299,19 +1319,123 @@
 
     function submit() {
         const text = ui.input.value.trim();
-        if (!text) return;
         if (currentRun) {
             // The AI asked something and takes a typed answer: this is it.
+            // Attached images wait in the tray for the next message.
             const a = currentRun.ask;
-            if (!a || !a.allowText) return;
+            if (!text || !a || !a.allowText) return;
             ui.input.value = '';
             autosize();
             a.answer(text);
             return;
         }
+        if (!text && !pendingImages.length) return;
+        if (imagesBusy) return; // still reading a pasted image; Enter again in a moment
+        const images = pendingImages.splice(0);
+        renderTray();
         ui.input.value = '';
         autosize();
-        ask(text, pendingContext && pendingContext.target);
+        ask(text, pendingContext && pendingContext.target, images);
+    }
+
+    // ---------- images in the composer ----------
+    // Each image is scaled down in the page (longest side IMG_EDGE px, under
+    // about IMG_BYTES) and sent as PNG or JPEG, which every provider reads.
+    const IMG_MAX = 6, IMG_EDGE = 1568, IMG_BYTES = 3.5 * 1024 * 1024;
+    const b64Bytes = (b64) => Math.floor(b64.length / 4 * 3);
+    function loadImage(file) {
+        return new Promise((resolve, reject) => {
+            const url = URL.createObjectURL(file);
+            const img = new Image();
+            img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+            img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('unreadable')); };
+            img.src = url;
+        });
+    }
+    function readB64(file) {
+        return new Promise((resolve, reject) => {
+            const fr = new FileReader();
+            fr.onload = () => resolve(String(fr.result).replace(/^data:[^,]*,/, ''));
+            fr.onerror = () => reject(fr.error);
+            fr.readAsDataURL(file);
+        });
+    }
+    async function prepImage(file) {
+        const img = await loadImage(file);
+        const w = img.naturalWidth, hgt = img.naturalHeight;
+        if (!w || !hgt) throw new Error('empty');
+        // Small PNG and JPEG files go as they are.
+        if (/^image\/(png|jpeg)$/.test(file.type) && Math.max(w, hgt) <= IMG_EDGE && file.size <= IMG_BYTES) {
+            const data = await readB64(file);
+            return { mime: file.type, data, url: `data:${file.type};base64,${data}`, w, h: hgt };
+        }
+        const k = Math.min(1, IMG_EDGE / Math.max(w, hgt));
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(w * k));
+        c.height = Math.max(1, Math.round(hgt * k));
+        const g = c.getContext('2d');
+        g.drawImage(img, 0, 0, c.width, c.height);
+        // PNG keeps screenshots and diagrams sharp; a photo that comes out too big goes as JPEG.
+        let url = c.toDataURL('image/png'), mime = 'image/png';
+        if (b64Bytes(url.slice(url.indexOf(',') + 1)) > IMG_BYTES) {
+            const flat = document.createElement('canvas');
+            flat.width = c.width; flat.height = c.height;
+            const fg = flat.getContext('2d');
+            fg.fillStyle = '#fff';
+            fg.fillRect(0, 0, flat.width, flat.height);
+            fg.drawImage(c, 0, 0);
+            for (const q of [0.88, 0.75, 0.6]) {
+                url = flat.toDataURL('image/jpeg', q); mime = 'image/jpeg';
+                if (b64Bytes(url.slice(url.indexOf(',') + 1)) <= IMG_BYTES) break;
+            }
+        }
+        const data = url.slice(url.indexOf(',') + 1);
+        if (b64Bytes(data) > 5 * 1024 * 1024) throw new Error('too big');
+        return { mime, data, url, w: c.width, h: c.height };
+    }
+    async function addImages(files) {
+        files = files.filter((f) => f && (/^image\//.test(f.type) || /\.(png|jpe?g|gif|webp|bmp|heic|heif)$/i.test(f.name || '')));
+        if (!files.length) return;
+        const room = IMG_MAX - pendingImages.length - imagesBusy;
+        if (files.length > room) flash(T.imgMax(IMG_MAX), ...at(ui.attachBtn));
+        const take = files.slice(0, Math.max(0, room));
+        imagesBusy += take.length;
+        syncSend();
+        let bad = false;
+        for (const f of take) {
+            try { pendingImages.push(await prepImage(f)); } catch (e) { bad = true; }
+            imagesBusy--;
+            renderTray();
+        }
+        if (bad) flash(T.imgBad, ...at(ui.attachBtn));
+        syncSend();
+        ui.input.focus();
+    }
+    function renderTray() {
+        if (!ui.tray) return;
+        ui.tray.replaceChildren(...pendingImages.map((im, i) => h('div', { class: 'gs-thumb' },
+            h('img', { src: im.url, alt: T.imgAlt(i + 1), draggable: 'false' }),
+            h('button', { class: 'gs-thumb-x', type: 'button', title: T.removeImg, 'aria-label': `${T.removeImg} ${i + 1}`, html: ICON.close, onclick: () => { pendingImages.splice(pendingImages.indexOf(im), 1); renderTray(); syncSend(); ui.input.focus(); } }))));
+        ui.tray.hidden = !pendingImages.length;
+        syncSend();
+    }
+    // Dropping files anywhere on the panel adds the images. GeoGebra's own drop
+    // handling (opening a .ggb file) never sees a drop on the panel.
+    function wireDrop(el) {
+        let depth = 0;
+        const hasFiles = (e) => e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files');
+        el.addEventListener('dragenter', (e) => { if (!hasFiles(e)) return; e.preventDefault(); e.stopPropagation(); if (depth++ === 0) el.classList.add('dropping'); });
+        el.addEventListener('dragover', (e) => { if (!hasFiles(e)) return; e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'copy'; });
+        el.addEventListener('dragleave', (e) => { if (!hasFiles(e)) return; e.stopPropagation(); if (--depth <= 0) { depth = 0; el.classList.remove('dropping'); } });
+        el.addEventListener('drop', (e) => {
+            if (!hasFiles(e)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            depth = 0;
+            el.classList.remove('dropping');
+            addImages([...e.dataTransfer.files]);
+        });
+        el.setAttribute('data-drop', T.dropHere);
     }
 
     async function newChat() {
@@ -1359,17 +1483,20 @@
         if (!followUp) followUp = requestAnimationFrame(() => { followUp = 0; if (stick) pin(); });
     }
     // One question and the reply being written under it.
-    function beginTurn(text, target) {
+    function beginTurn(text, target, images) {
         if (ui.empty.isConnected) ui.empty.remove();
         toggleCaps(false);
-        const userEl = h('div', { class: 'gs-msg gs-user' }, target && target.label ? h('div', { class: 'gs-about' }, T.about + target.label) : null, h('div', { class: 'gs-bubble' }, keepPairs(text)));
+        images = images || [];
+        const userEl = h('div', { class: 'gs-msg gs-user' }, target && target.label ? h('div', { class: 'gs-about' }, T.about + target.label) : null,
+            images.length ? h('div', { class: 'gs-user-imgs' }, ...images.map((im, i) => h('img', { src: im.url, alt: T.imgAlt(i + 1), draggable: 'false', style: `aspect-ratio:${im.w} / ${im.h}` }))) : null,
+            text ? h('div', { class: 'gs-bubble' }, keepPairs(text)) : null);
         const bot = h('div', { class: 'gs-msg gs-bot' });
         // Only the words are a live region; the timer under them would be read out every second.
         const statusText = h('span', { class: 'gs-status-text', role: 'status' }, T.thinking);
         const statusMeta = h('span', { class: 'gs-status-meta', 'aria-hidden': 'true' });
         const status = h('div', { class: 'gs-status' }, h('span', { class: 'gs-pulse', 'aria-hidden': 'true', html: '<i></i><i></i><i></i>' }), statusText, statusMeta);
         bot.append(status);
-        const turn = { text, target, userEl, bot, runId: null, raw: '' };
+        const turn = { text, target, images, userEl, bot, runId: null, raw: '' };
         userEl._gsTurn = bot._gsTurn = turn;
         ui.log.append(userEl, bot);
         turns.push(turn);
@@ -1396,15 +1523,16 @@
         r.queued = [];
         for (const ev of queued) onEvent(ev);
     }
-    async function ask(text, target) {
+    const wireImages = (images) => (images || []).map((im) => ({ mime: im.mime, data: im.data }));
+    async function ask(text, target, images) {
         if (!ready()) return;
         if (currentRun) return;
         if (!settings) await refreshSettings();
         togglePanel(true);
         const context = buildContext(target);
-        const r = beginTurn(text, target);
+        const r = beginTurn(text, target, images);
         r.context = context;
-        attachRun(r, await host.ask(text, context));
+        attachRun(r, await host.ask(text, context, wireImages(images)));
     }
     // The panel never asks while it shows a run, but main may still be winding the
     // last one down (just after Stop or New chat) and refuse with busy. Ask again in
@@ -1417,7 +1545,7 @@
         r.busyWait = setTimeout(async () => {
             r.busyWait = 0;
             if (currentRun !== r) return;
-            attachRun(r, await host.ask(r.turn.text, r.context));
+            attachRun(r, await host.ask(r.turn.text, r.context, wireImages(r.turn.images)));
         }, 300);
         return true;
     }
@@ -2137,7 +2265,7 @@
         let el = turn.userEl;
         while (el) { const next = el.nextSibling; el.remove(); el = next; }
         if (!turns.length) ui.log.append(ui.empty);
-        await ask(text, turn.target);
+        await ask(text, turn.target, turn.images);
         const last = turns[turns.length - 1];
         if (last && text !== turn.text) last.userEl.append(h('div', { class: 'gs-edited' }, T.edited));
     }

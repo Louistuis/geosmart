@@ -147,6 +147,28 @@ const hang = http.createServer(() => { /* never respond */ });
     ok('refused and message never reach the store', !/refused|message/.test(mem.get('settings') || ''), mem.get('settings'));
     ok('gatedChanges ignores unchanged values', GUARD.gatedChanges({ provider: 'anthropic', allowEdits: true }, { provider: 'anthropic', allowEdits: true }).length === 0);
 
+    // Images from the chat composer.
+    const PNG1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    ok('userImages keeps a clean PNG', JSON.stringify(GUARD.userImages([{ mime: 'image/png', data: PNG1, url: 'x' }])) === JSON.stringify([{ mime: 'image/png', data: PNG1 }]));
+    ok('userImages drops bad types, bad base64 and non-objects', GUARD.userImages([{ mime: 'image/svg+xml', data: PNG1 }, { mime: 'text/html', data: PNG1 }, { mime: 'image/png', data: 'not base64!' }, { mime: 'image/png', data: 'abc' }, null, 'x', { mime: 'image/png' }]).length === 0);
+    ok('userImages caps the count', GUARD.userImages(Array(10).fill({ mime: 'image/jpeg', data: PNG1 })).length === GUARD.MAX_IMAGES);
+    ok('userImages drops images over 5 MB', GUARD.userImages([{ mime: 'image/png', data: 'A'.repeat(Math.ceil(GUARD.MAX_IMAGE_BYTES / 3) * 4 + 4) }]).length === 0);
+    ok('userImages ignores a non-array', GUARD.userImages('x').length === 0 && GUARD.userImages(undefined).length === 0);
+    const PROV = (n) => require(path.join(ROOT, 'src/geosmart/providers', n));
+    const im = [{ mime: 'image/png', data: PNG1 }];
+    let hist = [];
+    PROV('anthropic.js').pushUser(hist, 'what is this?', 'ctx', im);
+    ok('anthropic: image block before the question', JSON.stringify(hist[0].content.map((c) => c.type)) === '["text","image","text"]' && hist[0].content[1].source.media_type === 'image/png' && hist[0].content[1].source.data === PNG1, hist);
+    hist = [];
+    PROV('openai.js').make({ plan: false }).pushUser(hist, 'what is this?', '', im);
+    ok('openai: input_image as a data URL', hist[0].content[0].type === 'input_image' && hist[0].content[0].image_url === 'data:image/png;base64,' + PNG1 && hist[0].content[1].type === 'input_text', hist);
+    hist = [];
+    PROV('gemini.js').pushUser(hist, 'what is this?', '', im);
+    ok('gemini: inlineData part', hist[0].parts[0].inlineData.mimeType === 'image/png' && hist[0].parts[0].inlineData.data === PNG1 && hist[0].parts[1].text === 'what is this?', hist);
+    hist = [];
+    PROV('anthropic.js').pushUser(hist, 'plain', '');
+    ok('no images: unchanged message', JSON.stringify(hist[0].content) === JSON.stringify([{ type: 'text', text: 'plain' }]), hist);
+
     console.log(`${pass} passed, ${fail} failed`);
     hang.close();
     process.exit(fail ? 1 : 0);
