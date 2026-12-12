@@ -110,9 +110,9 @@ Four ways in, each with its top models and an **effort** level (low to max):
 
 | Provider | What you need | Models |
 | --- | --- | --- |
-| **ChatGPT** | Your ChatGPT plan. *Continue with ChatGPT* uses OpenAI's official Sign in with ChatGPT for open-source apps, so replies count toward your plan. | GPT-6.2 Astra, Sol |
+| **ChatGPT** | Your ChatGPT plan. *Continue with ChatGPT* uses OpenAI's official Sign in with ChatGPT for open-source apps, so replies count toward your plan. | GPT-6.3 Astra, GPT-6.2 Astra, GPT-6.2 Sol |
 | **Claude** | An Anthropic API key. | Opus 5.5, Sonnet 5.5 |
-| **OpenAI** | An OpenAI API key. | GPT-6.2 Astra, Sol |
+| **OpenAI** | An OpenAI API key. | GPT-6.3 Astra, GPT-6.2 Astra, GPT-6.2 Sol |
 | **Gemini** | A Google AI Studio key. Free keys work with Hydrogen. | Gemini 4 Carbon, Neon, Hydrogen |
 
 Claude and Gemini subscriptions can't be used: Anthropic and Google don't allow third-party apps to use them. API keys are billed by the provider. Longer runs and higher effort use more.

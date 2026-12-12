@@ -173,6 +173,16 @@ const mock = spawn(process.execPath, [path.join(ROOT, 'tools/mock-api.mjs'), POR
         const sent = fs.readFileSync(LOG, 'utf8');
         const marker = { anthropic: '"type":"image"', openai: 'input_image+input_text', chatgpt: 'input_image+input_text', gemini: 'user:inlineData,text' }[pid];
         ok(P('image: the provider request carried one image (the SVG dropped)'), sent.includes(marker) && !sent.includes('input_image+input_image') && !sent.includes('inlineData,inlineData') && !/svg/.test(sent), sent.slice(0, 600));
+        if (pid === 'openai' || pid === 'chatgpt') {
+            ok(P('model: Astra means GPT-6.3 Astra'), sent.includes('"openai":"gpt-6.3-astra"'), sent.slice(0, 300));
+            await handlers['geosmart:setSettings'](e, { models: { [pid]: 'astra62' } });
+            fs.writeFileSync(LOG, '');
+            const e62 = await ask('GS3 playbook');
+            ok(P('model: GPT-6.2 Astra can still be picked'), e62.type === 'done' && fs.readFileSync(LOG, 'utf8').includes('"openai":"gpt-6.2-astra"'), e62);
+            await handlers['geosmart:setSettings'](e, { models: { [pid]: 'astra' } });
+            const caps = (await handlers['geosmart:getSettings'](e)).providers[pid].models;
+            ok(P('model: picker lists 6.3 first'), JSON.stringify(Object.values(caps)) === '["GPT-6.3 Astra","GPT-6.2 Astra","GPT-6.2 Sol"]', caps);
+        }
         end = await ask('', 20000, [{ mime: 'image/png', data: PNG }]);
         ok(P('image only: still runs'), end.type === 'done' || end.type === 'error' && !/Nothing to send/.test(end.message), end);
         end = await ask('   ', 5000, []);

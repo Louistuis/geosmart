@@ -122,7 +122,7 @@ That gives about 7.8 million uncached input tokens, 7.2 million cached input tok
 |---|---|---|
 | Claude Opus 5.5 | $4 / $20 / $0.20 | $60 (likely between $30 and $120) |
 | Claude Sonnet 5.5 | $2 / $10 / $0.10 | $30 (likely between $15 and $60) |
-| OpenAI GPT-6.2 Astra or Sol, Gemini 4 Carbon, Neon or Hydrogen | not verified here | about the token counts above |
+| OpenAI GPT-6.3 Astra, GPT-6.2 Astra or Sol, Gemini 4 Carbon, Neon or Hydrogen | not verified here | about the token counts above |
 | ChatGPT plan | no per-token price | counts against the plan's usage limits |
 
 The Claude prices are Anthropic's published API rates as listed in Claude Code's bundled API reference (cached 3 Nov 2026), not looked up live. I could not verify current OpenAI or Gemini prices for these models, so none are given: use the provider's published per-token price with `--price`. Higher effort costs more (mostly output); `xhigh` or `max` can double or triple it. The real figure is in the first report: run `--level 1` (15 tasks) first and scale.

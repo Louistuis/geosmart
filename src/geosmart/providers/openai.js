@@ -6,7 +6,9 @@ const { postStream, sseEvents, httpError, commonError, ProviderError } = require
 
 const BASE = () => process.env.GEOSMART_OPENAI_BASE_URL || 'https://api.openai.com/v1';
 const MODELS = {
-    astra: { id: 'gpt-6.2-astra', label: 'GPT-6.2 Astra' },
+    // "astra" is always the newest Astra, so everyone on Astra moves up with it.
+    astra: { id: 'gpt-6.3-astra', label: 'GPT-6.3 Astra' },
+    astra62: { id: 'gpt-6.2-astra', label: 'GPT-6.2 Astra' },
     sol: { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' },
 };
 const model = (st) => MODELS[st.model] || MODELS.astra;

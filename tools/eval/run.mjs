@@ -4,7 +4,7 @@
 //   node tools/eval/run.mjs --list [--level 4-5]        show which tasks would run
 //   --price 4,20,0.2   USD per million tokens (input, output, cached input) to put a cost in the report
 //   --resume results/results-<time>.json   continue that run: tasks already scored are skipped (errors are retried)
-//   --provider anthropic|openai|gemini|chatgpt --model opus|sonnet|astra|sol|carbon|neon|hydrogen --effort low..max
+//   --provider anthropic|openai|gemini|chatgpt --model opus|sonnet|astra|astra62|sol|carbon|neon|hydrogen --effort low..max
 //                      set these in the app it drives before the run (settings only, never keys)
 // It never reads keys: the app answers with whatever provider the person set up in it (or the mock in test mode).
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';

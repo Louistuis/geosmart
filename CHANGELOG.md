@@ -4,6 +4,12 @@ All notable changes to GeoSmart. Newest first. Versions 1.0.0 to 2.0.2 are recon
 
 GeoSmart is unofficial and not affiliated with GeoGebra.
 
+## 3.1.2 (2026-12-12)
+
+### Added
+
+- **GPT-6.3 Astra** for ChatGPT and OpenAI. It is now what "Astra" means, so everyone on Astra moves up. GPT-6.2 Astra and GPT-6.2 Sol stay in the model picker.
+
 ## 3.1.1 (2026-12-07)
 
 ### Fixed

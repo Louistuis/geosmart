@@ -304,7 +304,7 @@ http.createServer((req, res) => {
         if (req.url.startsWith('/v1/') && /^(sk-oa|sk-test-openai|at-)/.test(bearer)) {
             const plan = bearer.startsWith('at-');
             if (!plan && !['sk-oa-test-0000000000000000', 'sk-test-openai-000000000000'].includes(bearer)) { res.writeHead(401, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: { message: 'Incorrect API key provided.' } })); }
-            if (req.method === 'GET' && req.url === '/v1/models') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ models: [{ slug: 'gpt-6.2-astra', display_name: 'GPT-6.2 Astra', visibility: 'list' }, { slug: 'gpt-6.2-sol', display_name: 'GPT-6.2 Sol', visibility: 'list' }] })); }
+            if (req.method === 'GET' && req.url === '/v1/models') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ models: [{ slug: 'gpt-6.3-astra', display_name: 'GPT-6.3 Astra', visibility: 'list' }, { slug: 'gpt-6.2-astra', display_name: 'GPT-6.2 Astra', visibility: 'list' }, { slug: 'gpt-6.2-sol', display_name: 'GPT-6.2 Sol', visibility: 'list' }] })); }
             if (req.method === 'GET') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ id: req.url.split('/').pop(), object: 'model' })); }
             const j = JSON.parse(body);
             const problems = [];
